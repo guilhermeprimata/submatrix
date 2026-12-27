@@ -1,0 +1,6 @@
+{
+  "what": "Standalone Propellerhead Reason SubTractor + Matrix inspired monophonic heavy bass synthesizer firmware for M-VAVE FM-1 (FM-1_730) with 32 band-limited wavetables, phase offset modulation, dual filter, missing-fundamental speaker psychoacoustics, 8/16/32/64-step Matrix sequencer with CV lane, live loop recording, 9-mode RPG-8 arpeggiator, 32-slot pattern bank, 32-step Pattern Stack, 64 heavy bass presets, and bass-safe half-rack FX.",
+  "kinds": ["synth", "bass", "sequencer"],
+  "play": "https://audiotech.projetoprimata.com/",
+  "verify": "hub-pending"
+}

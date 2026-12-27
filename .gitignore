@@ -1,0 +1,11 @@
+build/
+out/
+scratch/
+*.o
+*.elf
+*.bin
+*.fwsc
+*.wav
+*.ppm
+*.png
+.DS_Store

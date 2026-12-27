@@ -1,6 +1,8 @@
-/* SUBMATRIX - Top-level portable audio engine implementation */
+/* SUBMATRIX v2.0.0 - Top-level Audio Engine (Bar-Quantized Acid Ops, Undo, CHOP & MIDI) */
 #include "smx/engine.h"
 #include <string.h>
+
+#define SMX_NONE_U32 0xFFFFFFFFu
 
 static void midi_tx_push(smx_engine_t *eng, uint8_t b)
 {
@@ -11,161 +13,180 @@ static void midi_tx_push(smx_engine_t *eng, uint8_t b)
     }
 }
 
-void smx_engine_load_factory(smx_engine_t *eng)
+void smx_engine_push_undo(smx_engine_t *eng)
 {
     if (!eng) return;
-    memset(&eng->data, 0, sizeof(eng->data));
-    eng->data.magic = SMX_MAGIC;
-    smx_default_global(&eng->data.g);
-    smx_default_stack(eng->data.stack, &eng->data.g.stack_count);
-
-    /* Slots A1..B8 (0..15): 16 curated factory bass patterns; C1..D8 (16..31): clean empty user slots */
-    for (uint8_t i = 0u; i < SMX_SLOTS; ++i) {
-        if (i < SMX_NUM_FACTORY_PATTERNS) {
-            smx_factory_pattern_get(i, &eng->data.pat[i]);
-        } else {
-            smx_pattern_clear(&eng->data.pat[i]);
-        }
-    }
-    /* Initialize 16 user patch slots with a curated starter set */
-    for (uint8_t u = 0u; u < SMX_USER_PATCHES; ++u) {
-        smx_preset_get((uint8_t)(u * 4u), &eng->data.user[u]);
-    }
+    eng->undo_ring[eng->undo_head] = eng->live;
+    eng->undo_head = (uint8_t)((eng->undo_head + 1u) % SMX_UNDO_MAX);
+    if (eng->undo_count < SMX_UNDO_MAX) eng->undo_count++;
 }
 
-void smx_engine_sync_params(smx_engine_t *eng)
+bool smx_engine_pop_undo(smx_engine_t *eng)
+{
+    if (!eng || eng->undo_count == 0u) return false;
+    eng->undo_head = (uint8_t)((eng->undo_head + SMX_UNDO_MAX - 1u) % SMX_UNDO_MAX);
+    eng->undo_count--;
+    eng->live = eng->undo_ring[eng->undo_head];
+    uint8_t len = smx_track_length_steps(&eng->live);
+    if (eng->step >= len) eng->step = 0u;
+    smx_engine_sync_hardware(eng);
+    eng->dirty_gen++;
+    return true;
+}
+
+uint32_t smx_engine_step_len_for(const smx_engine_t *eng, uint8_t s)
+{
+    float bpm = (float)smx_clampi(eng->live.p[AP_BPM], 60, 200);
+    float base = (float)eng->sr * 60.0f / (bpm * 4.0f); /* 16th-note step */
+    float sw = (float)smx_clampi(eng->live.p[AP_SWING], 50, 75) * 0.01f;
+    float len = (s & 1u) ? base * 2.0f * (1.0f - sw) : base * 2.0f * sw;
+    return (len < 16.0f) ? 16u : (uint32_t)len;
+}
+
+void smx_engine_sync_hardware(smx_engine_t *eng)
 {
     if (!eng) return;
-    const smx_global_t *g = &eng->data.g;
-    smx_synth_set_tempo(&eng->synth, (float)g->bpm);
-    smx_synth_set_speaker(&eng->synth, g->speaker_mode);
-    smx_synth_load_patch(&eng->synth, &g->patch);
-    smx_fx_set_tempo(&eng->fx, (float)g->bpm);
-    smx_fx_set_speaker(&eng->fx, g->speaker_mode);
-    smx_fx_set_cfg(&eng->fx, &g->fx);
+    smx_303_set_speaker(&eng->voice, eng->bank.speaker_mode);
+    smx_fx_set_speaker(&eng->fx, eng->bank.speaker_mode);
+    smx_fx_set_tempo(&eng->fx, (float)smx_clampi(eng->live.p[AP_BPM], 60, 200));
 }
 
 void smx_engine_init(smx_engine_t *eng, uint32_t sample_rate)
 {
     if (!eng) return;
     memset(eng, 0, sizeof(*eng));
+    smx_dsp_tables_init();
     eng->sr = (sample_rate >= 8000u && sample_rate <= 96000u) ? sample_rate : 44118u;
-    eng->rng = 0x50B4A71Du;
+    eng->rng = 0x303AC1D5u;
+    eng->gate_off_at = SMX_NONE_U32;
+    eng->chop_white = 255u;
+    eng->chop_black = 255u;
 
-    smx_wt_init();
     smx_spsc_init(&eng->cmd_q);
-    smx_engine_load_factory(eng);
+    eng->bank.magic = SMX_MAGIC;
+    eng->bank.speaker_mode = 0u; /* FM-1 internal speaker balanced psychoacoustic mode */
+    eng->bank.midi_ch = 0u;
+    smx_track_init_default(&eng->live, &eng->rng);
 
     float sr = (float)eng->sr;
-    smx_synth_init(&eng->synth, sr);
-    smx_seq_init(&eng->seq, &eng->synth, eng->data.pat, eng->data.stack, &eng->data.g, sr);
-    smx_arp_init(&eng->arp);
+    smx_303_init(&eng->voice, sr);
     smx_fx_init(&eng->fx, sr);
-    smx_engine_sync_params(eng);
+    smx_chop_init(&eng->chop, sr);
+    eng->step_len = smx_engine_step_len_for(eng, 0u);
+    smx_engine_sync_hardware(eng);
 }
 
-void smx_engine_load_preset(smx_engine_t *eng, uint8_t preset_idx)
+void smx_engine_save_to_slot(smx_engine_t *eng, uint8_t slot)
 {
     if (!eng) return;
-    preset_idx %= SMX_PRESETS;
-    eng->data.g.preset = preset_idx;
-    eng->data.g.user_patch = 0xFFu;
-    smx_preset_get(preset_idx, &eng->data.g.patch);
-    smx_synth_load_patch(&eng->synth, &eng->data.g.patch);
+    slot %= SMX_SLOTS;
+    eng->bank.slots[slot] = eng->live;
+    eng->bank.slots[slot].used = 1u;
+    eng->bank.active_slot = slot;
     eng->dirty_gen++;
 }
 
-void smx_engine_mutate_patch(smx_engine_t *eng, uint8_t amount_pct)
+void smx_engine_load_from_slot(smx_engine_t *eng, uint8_t slot)
 {
     if (!eng) return;
-    smx_patch_mutate(&eng->data.g.patch, &eng->rng, amount_pct);
-    smx_synth_load_patch(&eng->synth, &eng->data.g.patch);
+    slot %= SMX_SLOTS;
+    if (eng->bank.slots[slot].used) {
+        smx_engine_push_undo(eng);
+        eng->live = eng->bank.slots[slot];
+        eng->bank.active_slot = slot;
+        uint8_t len = smx_track_length_steps(&eng->live);
+        if (eng->step >= len) eng->step = 0u;
+        smx_engine_sync_hardware(eng);
+        eng->dirty_gen++;
+    }
+}
+
+static void apply_track_op(smx_engine_t *eng, uint8_t op, uint8_t arg, uint32_t seed)
+{
+    uint32_t rng = seed ? seed : (eng->rng ^ 0xA55A1234u);
+    smx_engine_push_undo(eng);
+    switch (op) {
+    case SMX_OP_GEN_FULL_PARAMS: smx_gen_full(&eng->live, &rng); break;
+    case SMX_OP_GEN_FULL_RAND:   smx_gen_randomize_params(&eng->live, &rng); smx_gen_full(&eng->live, &rng); break;
+    case SMX_OP_GEN_RHYTHM:      smx_gen_rhythm(&eng->live, &rng); break;
+    case SMX_OP_GEN_MELODY:      smx_gen_melody(&eng->live, &rng); break;
+    case SMX_OP_ALT_MELODY:      smx_alter_melody(&eng->live, arg, &rng); break;
+    case SMX_OP_ALT_RHYTHM:      smx_alter_rhythm(&eng->live, arg, &rng); break;
+    case SMX_OP_LOAD_SLOT:       smx_engine_load_from_slot(eng, arg); break;
+    default: break;
+    }
+    eng->rng = rng;
+    smx_engine_sync_hardware(eng);
     eng->dirty_gen++;
 }
 
-void smx_engine_apply_key(smx_engine_t *eng, uint8_t midi_note, uint8_t vel, bool down)
+static void seq_start(smx_engine_t *eng)
 {
-    if (!eng) return;
-    if (vel == 0u) vel = 104u;
+    eng->step = 0u;
+    eng->sample_in_step = 0u;
+    eng->fired = false;
+    eng->gate_open = false;
+    eng->gate_off_at = SMX_NONE_U32;
+    eng->step_len = smx_engine_step_len_for(eng, 0u);
+    eng->playing = true;
+}
 
-    /* Arpeggiator intercepts live keyboard when ARP is ON */
-    if (eng->data.g.arp.on) {
-        if (down) smx_arp_key_down(&eng->arp, &eng->data.g.arp, midi_note);
-        else      smx_arp_key_up(&eng->arp, &eng->data.g.arp, midi_note);
-        eng->seq.suppress = eng->arp.running;
+static void seq_stop(smx_engine_t *eng)
+{
+    if (eng->gate_open) smx_303_note_off(&eng->voice);
+    eng->gate_open = false;
+    eng->playing = false;
+    eng->gate_off_at = SMX_NONE_U32;
+    eng->pending_op = SMX_OP_NONE;
+}
+
+static void fire_step(smx_engine_t *eng)
+{
+    const uint8_t len = smx_track_length_steps(&eng->live);
+    const smx_step_t *st = &eng->live.steps[eng->step];
+    eng->step_len = smx_engine_step_len_for(eng, eng->step);
+
+    if (!(st->r_flags & SMX_RF_ON)) {
+        if (eng->gate_open) {
+            smx_303_note_off(&eng->voice);
+            eng->gate_open = false;
+        }
+        eng->gate_off_at = SMX_NONE_U32;
         return;
     }
 
-    if (down) {
-        bool overlap = (eng->live_n > 0u);
-        /* Remove duplicate if already in stack */
-        for (uint8_t i = 0u; i < eng->live_n; ++i) {
-            if (eng->live_stack[i] == midi_note) {
-                for (uint8_t j = i; j + 1u < eng->live_n; ++j) eng->live_stack[j] = eng->live_stack[j + 1u];
-                eng->live_n--;
-                break;
-            }
-        }
-        if (eng->live_n < SMX_HELD_MAX) {
-            eng->live_stack[eng->live_n++] = midi_note;
-        } else {
-            memmove(eng->live_stack, eng->live_stack + 1, SMX_HELD_MAX - 1u);
-            eng->live_stack[SMX_HELD_MAX - 1u] = midi_note;
-        }
-        bool accent = (vel >= 112u);
-        smx_synth_note_on(&eng->synth, midi_note, vel, accent, overlap);
-        eng->seq.owner = SMX_OWN_LIVE;
-        eng->seq.suppress = true;
+    uint8_t midi = smx_step_to_midi(&eng->live, st);
+    bool acc = (st->r_flags & SMX_RF_ACCENT) != 0u;
+    uint8_t prev = (uint8_t)((eng->step + len - 1u) % len);
+    bool prev_slid = (eng->live.steps[prev].r_flags & SMX_RF_ON) && (eng->live.steps[prev].m_flags & SMX_MF_SLIDE);
 
-        /* Recording hooks: live overdub if playing, step-record if stopped */
-        if (eng->seq.rec) {
-            if (eng->seq.playing) {
-                smx_seq_rec_key_down(&eng->seq, midi_note, vel, overlap);
-            } else {
-                smx_seq_step_record(&eng->seq, midi_note, vel);
-            }
-            eng->dirty_gen++;
-        }
+    if (st->r_flags & SMX_RF_TIE) {
+        if (!eng->gate_open) smx_303_note_on(&eng->voice, midi, acc, false);
+    } else if (prev_slid && eng->gate_open) {
+        smx_303_note_on(&eng->voice, midi, acc, true);
     } else {
-        for (uint8_t i = 0u; i < eng->live_n; ++i) {
-            if (eng->live_stack[i] == midi_note) {
-                for (uint8_t j = i; j + 1u < eng->live_n; ++j) eng->live_stack[j] = eng->live_stack[j + 1u];
-                eng->live_n--;
-                break;
-            }
-        }
-        if (eng->live_n > 0u) {
-            /* Return legato to previous held note */
-            uint8_t prev = eng->live_stack[eng->live_n - 1u];
-            smx_synth_note_on(&eng->synth, prev, 100u, false, true);
-        } else {
-            if (eng->seq.owner == SMX_OWN_LIVE) {
-                smx_synth_note_off(&eng->synth);
-                eng->seq.owner = SMX_OWN_NONE;
-            }
-            eng->seq.suppress = false;
-            if (eng->seq.rec_active) {
-                smx_seq_rec_key_up(&eng->seq);
-                eng->dirty_gen++;
-            }
-        }
+        smx_303_note_on(&eng->voice, midi, acc, false);
+    }
+    eng->gate_open = true;
+
+    uint8_t nxt = (uint8_t)((eng->step + 1u) % len);
+    bool hold = (eng->live.steps[nxt].r_flags & SMX_RF_ON) &&
+                ((eng->live.steps[nxt].r_flags & SMX_RF_TIE) || (st->m_flags & SMX_MF_SLIDE)) && len > 1u;
+    if (hold || st->gate >= 100u) {
+        eng->gate_off_at = SMX_NONE_U32;
+    } else {
+        uint32_t g = (eng->step_len * (uint32_t)smx_clampi(st->gate, 20, 99)) / 100u;
+        if (g < 4u) g = 4u;
+        eng->gate_off_at = g;
     }
 }
 
 static void handle_midi_byte(smx_engine_t *eng, uint8_t b)
 {
-    /* Real-time messages (can appear anywhere) */
     if (b >= 0xF8u) {
-        if (b == 0xFAu) { /* Start */
-            smx_seq_start(&eng->seq);
-            eng->midi_clk_count = 0u;
-        } else if (b == 0xFCu) { /* Stop */
-            smx_seq_stop(&eng->seq);
-        } else if (b == 0xFBu) { /* Continue */
-            eng->seq.playing = true;
-        } else if (b == 0xF8u) { /* Clock */
-            eng->midi_clk_count++;
-        }
+        if (b == 0xFAu) seq_start(eng);
+        else if (b == 0xFCu) seq_stop(eng);
+        else if (b == 0xFBu) eng->playing = true;
         return;
     }
     if (b & 0x80u) {
@@ -176,37 +197,32 @@ static void handle_midi_byte(smx_engine_t *eng, uint8_t b)
         return;
     }
     if (eng->midi_status == 0u || eng->midi_need == 0u) return;
+    if (eng->midi_need == 2u) { eng->midi_d0 = b; eng->midi_need = 1u; return; }
 
     uint8_t ch = (uint8_t)(eng->midi_status & 0x0Fu);
     uint8_t hi = (uint8_t)(eng->midi_status & 0xF0u);
-    if (eng->midi_need == 2u) {
-        eng->midi_d0 = b;
-        eng->midi_need = 1u;
-        return;
-    }
-    /* Complete message */
     eng->midi_need = (hi == 0xC0u || hi == 0xD0u) ? 1u : 2u;
-    if (ch != eng->data.g.midi_ch) return;
+    if (ch != eng->bank.midi_ch) return;
 
-    if (hi == 0x90u) {
-        if (b > 0u) smx_engine_apply_key(eng, eng->midi_d0, b, true);
-        else        smx_engine_apply_key(eng, eng->midi_d0, 0u, false);
-    } else if (hi == 0x80u) {
-        smx_engine_apply_key(eng, eng->midi_d0, 0u, false);
-    } else if (hi == 0xB0u) {
-        /* Standard Bass Synth MIDI CCs */
+    if (hi == 0xB0u) {
         uint8_t cc = eng->midi_d0;
-        if (cc == 74u)      { eng->data.g.patch.v[P_CUT] = (int8_t)b; smx_synth_load_patch(&eng->synth, &eng->data.g.patch); }
-        else if (cc == 71u) { eng->data.g.patch.v[P_RESO] = (int8_t)b; smx_synth_load_patch(&eng->synth, &eng->data.g.patch); }
-        else if (cc == 1u)  { eng->data.g.patch.v[P_WARM] = (int8_t)b; smx_synth_load_patch(&eng->synth, &eng->data.g.patch); }
-        else if (cc == 72u) { eng->data.g.patch.v[P_CONTOUR] = (int8_t)b; smx_synth_load_patch(&eng->synth, &eng->data.g.patch); }
-        else if (cc == 120u || cc == 123u) {
-            eng->live_n = 0u;
-            smx_arp_clear(&eng->arp);
-            smx_synth_all_off(&eng->synth);
-        }
-    } else if (hi == 0xC0u) {
-        smx_engine_load_preset(eng, (uint8_t)(b % SMX_PRESETS));
+        int8_t val = (int8_t)((b * 100u) / 127u);
+        if (cc == 74u)      eng->live.p[AP_CUTOFF] = val;
+        else if (cc == 71u) eng->live.p[AP_RESO]   = val;
+        else if (cc == 73u) eng->live.p[AP_ENVMOD] = val;
+        else if (cc == 72u) eng->live.p[AP_DECAY]  = val;
+    }
+}
+
+static void queue_or_apply(smx_engine_t *eng, uint8_t op, uint8_t arg, uint32_t seed)
+{
+    if (eng->playing) {
+        /* Apply seamlessly at bar wrap (or immediately on step 0) without cutting notes mid-step */
+        eng->pending_op   = op;
+        eng->pending_arg  = arg;
+        eng->pending_seed = seed;
+    } else {
+        apply_track_op(eng, op, arg, seed);
     }
 }
 
@@ -215,37 +231,51 @@ static void drain_commands(smx_engine_t *eng)
     smx_msg_t msg;
     while (smx_spsc_pop(&eng->cmd_q, &msg)) {
         switch (msg.type) {
-        case SMX_CMD_PLAY_TOGGLE:
-            if (eng->seq.playing) {
-                smx_seq_stop(&eng->seq);
-                midi_tx_push(eng, 0xFCu);
-            } else {
-                smx_seq_start(&eng->seq);
-                midi_tx_push(eng, 0xFAu);
-            }
+        case SMX_CMD_PLAY:
+            if (!eng->playing) { seq_start(eng); midi_tx_push(eng, 0xFAu); }
             break;
-        case SMX_CMD_KEY_DOWN:
-            smx_engine_apply_key(eng, msg.a, msg.b, true);
+        case SMX_CMD_STOP:
+            if (eng->playing) { seq_stop(eng); midi_tx_push(eng, 0xFCu); }
             break;
-        case SMX_CMD_KEY_UP:
-            smx_engine_apply_key(eng, msg.a, msg.b, false);
+        case SMX_CMD_GEN_FULL:
+            queue_or_apply(eng, msg.a ? SMX_OP_GEN_FULL_RAND : SMX_OP_GEN_FULL_PARAMS, 0u, (uint32_t)msg.i32);
+            break;
+        case SMX_CMD_GEN_RHYTHM:
+            queue_or_apply(eng, SMX_OP_GEN_RHYTHM, 0u, (uint32_t)msg.i32);
+            break;
+        case SMX_CMD_GEN_MELODY:
+            queue_or_apply(eng, SMX_OP_GEN_MELODY, 0u, (uint32_t)msg.i32);
+            break;
+        case SMX_CMD_ALTER_MELODY:
+            queue_or_apply(eng, SMX_OP_ALT_MELODY, msg.a, (uint32_t)msg.i32);
+            break;
+        case SMX_CMD_ALTER_RHYTHM:
+            queue_or_apply(eng, SMX_OP_ALT_RHYTHM, msg.a, (uint32_t)msg.i32);
+            break;
+        case SMX_CMD_UNDO:
+            (void)smx_engine_pop_undo(eng);
+            break;
+        case SMX_CMD_LOAD_SLOT:
+            queue_or_apply(eng, SMX_OP_LOAD_SLOT, msg.a, 0u);
+            break;
+        case SMX_CMD_CHOP_KEYS:
+            eng->key_mask   = (uint32_t)msg.i32;
+            eng->chop_white = msg.a;
+            eng->chop_black = msg.b;
+            smx_chop_set_keys(&eng->chop, eng->key_mask, eng->chop_white, eng->chop_black);
             break;
         case SMX_CMD_MIDI_BYTE:
             handle_midi_byte(eng, msg.a);
             break;
+        case SMX_CMD_SET_SPEAKER:
+            eng->bank.speaker_mode = msg.a ? 1u : 0u;
+            smx_engine_sync_hardware(eng);
+            break;
         case SMX_CMD_PANIC:
-            eng->live_n = 0u;
-            eng->seq.suppress = false;
-            smx_arp_clear(&eng->arp);
-            smx_seq_stop(&eng->seq);
-            smx_synth_all_off(&eng->synth);
+            seq_stop(eng);
+            smx_303_all_off(&eng->voice);
             smx_fx_reset(&eng->fx);
-            break;
-        case SMX_CMD_SYNC_PARAMS:
-            smx_engine_sync_params(eng);
-            break;
-        case SMX_CMD_SELECT_SLOT:
-            smx_seq_select_slot(&eng->seq, msg.a, msg.b != 0u);
+            smx_chop_set_keys(&eng->chop, 0u, 255u, 255u);
             break;
         default:
             break;
@@ -258,45 +288,95 @@ void smx_engine_process(smx_engine_t *eng, float *out_lr, uint32_t frames)
     if (!eng || !out_lr || frames == 0u) return;
     drain_commands(eng);
 
+    float bpm = (float)smx_clampi(eng->live.p[AP_BPM], 60, 200);
+    smx_fx_set_tempo(&eng->fx, bpm);
+
     uint32_t done = 0u;
     while (done < frames) {
-        uint32_t chunk = frames - done;
-        if (chunk > SMX_MAX_BLOCK) chunk = SMX_MAX_BLOCK;
+        uint32_t sub = frames - done;
+        if (sub > SMX_MAX_BLOCK) sub = SMX_MAX_BLOCK;
 
-        /* Sample-accurate sub-block splitting across both Matrix Sequencer and RPG-8 Arpeggiator */
-        smx_seq_events(&eng->seq);
-        smx_arp_events(&eng->arp, &eng->data.g.arp, &eng->synth, (float)eng->data.g.bpm, (float)eng->sr, &eng->seq.owner);
-        eng->seq.suppress = (eng->live_n > 0u) || (eng->data.g.arp.on && eng->arp.running);
+        if (eng->playing) {
+            if (!eng->fired && eng->sample_in_step == 0u) {
+                fire_step(eng);
+                eng->fired = true;
+            }
+            if (eng->gate_off_at != SMX_NONE_U32 && eng->sample_in_step >= eng->gate_off_at) {
+                if (eng->gate_open) { smx_303_note_off(&eng->voice); eng->gate_open = false; }
+                eng->gate_off_at = SMX_NONE_U32;
+            }
+            uint32_t dist = (eng->step_len > eng->sample_in_step) ? (eng->step_len - eng->sample_in_step) : 1u;
+            if (eng->gate_off_at != SMX_NONE_U32 && eng->gate_off_at > eng->sample_in_step) {
+                uint32_t gd = eng->gate_off_at - eng->sample_in_step;
+                if (gd < dist) dist = gd;
+            }
+            if (dist < sub) sub = dist ? dist : 1u;
+        }
 
-        uint32_t sub = chunk;
-        uint32_t d_seq = smx_seq_next_dist(&eng->seq);
-        uint32_t d_arp = smx_arp_next_dist(&eng->arp);
-        if (d_seq > 0u && d_seq < sub) sub = d_seq;
-        if (d_arp > 0u && d_arp < sub) sub = d_arp;
-        if (sub == 0u) sub = 1u;
+        smx_303_render(&eng->voice, &eng->live, eng->mono_buf, sub);
+        smx_fx_pre_chop(&eng->fx, &eng->live, eng->mono_buf, eng->buf_l, eng->buf_r, sub);
+        smx_chop_process(&eng->chop, eng->buf_l, eng->buf_r, sub, bpm);
+        smx_fx_post_chop(&eng->fx, &eng->live, eng->buf_l, eng->buf_r, &out_lr[done * 2u], sub);
 
-        if (eng->seq.playing) smx_seq_update_cv(&eng->seq);
-
-        smx_synth_render(&eng->synth, eng->mono_buf, sub);
-        smx_fx_process(&eng->fx, eng->mono_buf, &out_lr[done * 2u], sub);
-
-        smx_seq_advance(&eng->seq, sub);
-        smx_arp_advance(&eng->arp, sub);
+        if (eng->playing) {
+            eng->sample_in_step += sub;
+            if (eng->sample_in_step >= eng->step_len) {
+                eng->sample_in_step = 0u;
+                eng->fired = false;
+                eng->step++;
+                uint8_t len = smx_track_length_steps(&eng->live);
+                /* Trigger pending generator/alterer at bar wrap (every 16 steps or pattern wrap) so changes feel snappy & tight! */
+                bool bar_boundary = ((eng->step % 16u) == 0u) || (eng->step >= len);
+                if (eng->step >= len) {
+                    eng->step = 0u;
+                    eng->wraps++;
+                }
+                if (bar_boundary && eng->pending_op != SMX_OP_NONE) {
+                    uint8_t op = eng->pending_op;
+                    uint8_t arg = eng->pending_arg;
+                    uint32_t seed = eng->pending_seed;
+                    eng->pending_op = SMX_OP_NONE;
+                    apply_track_op(eng, op, arg, seed);
+                }
+                eng->step_len = smx_engine_step_len_for(eng, eng->step);
+            }
+        }
         done += sub;
     }
 }
 
-bool smx_engine_post_play_toggle(smx_engine_t *eng)
+bool smx_engine_post_play(smx_engine_t *eng, bool start)
 {
     if (!eng) return false;
-    smx_msg_t m = { .type = SMX_CMD_PLAY_TOGGLE };
+    smx_msg_t m = { .type = (uint8_t)(start ? SMX_CMD_PLAY : SMX_CMD_STOP) };
     return smx_spsc_push(&eng->cmd_q, &m);
 }
 
-bool smx_engine_post_key(smx_engine_t *eng, uint8_t midi_note, uint8_t vel, bool down)
+bool smx_engine_post_gen(smx_engine_t *eng, uint8_t cmd_type, uint8_t arg, uint32_t seed)
 {
     if (!eng) return false;
-    smx_msg_t m = { .type = (uint8_t)(down ? SMX_CMD_KEY_DOWN : SMX_CMD_KEY_UP), .a = midi_note, .b = vel };
+    smx_msg_t m = { .type = cmd_type, .a = arg, .i32 = (int32_t)seed };
+    return smx_spsc_push(&eng->cmd_q, &m);
+}
+
+bool smx_engine_post_undo(smx_engine_t *eng)
+{
+    if (!eng) return false;
+    smx_msg_t m = { .type = SMX_CMD_UNDO };
+    return smx_spsc_push(&eng->cmd_q, &m);
+}
+
+bool smx_engine_post_chop_keys(smx_engine_t *eng, uint32_t key_mask, uint8_t white_idx, uint8_t black_idx)
+{
+    if (!eng) return false;
+    smx_msg_t m = { .type = SMX_CMD_CHOP_KEYS, .a = white_idx, .b = black_idx, .i32 = (int32_t)key_mask };
+    return smx_spsc_push(&eng->cmd_q, &m);
+}
+
+bool smx_engine_post_load_slot(smx_engine_t *eng, uint8_t slot)
+{
+    if (!eng) return false;
+    smx_msg_t m = { .type = SMX_CMD_LOAD_SLOT, .a = slot };
     return smx_spsc_push(&eng->cmd_q, &m);
 }
 
@@ -314,17 +394,10 @@ bool smx_engine_post_panic(smx_engine_t *eng)
     return smx_spsc_push(&eng->cmd_q, &m);
 }
 
-bool smx_engine_post_sync(smx_engine_t *eng)
+bool smx_engine_post_speaker(smx_engine_t *eng, uint8_t mode)
 {
     if (!eng) return false;
-    smx_msg_t m = { .type = SMX_CMD_SYNC_PARAMS };
-    return smx_spsc_push(&eng->cmd_q, &m);
-}
-
-bool smx_engine_post_select_slot(smx_engine_t *eng, uint8_t slot, bool immediate)
-{
-    if (!eng) return false;
-    smx_msg_t m = { .type = SMX_CMD_SELECT_SLOT, .a = slot, .b = (uint8_t)(immediate ? 1u : 0u) };
+    smx_msg_t m = { .type = SMX_CMD_SET_SPEAKER, .a = mode };
     return smx_spsc_push(&eng->cmd_q, &m);
 }
 

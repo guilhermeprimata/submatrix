@@ -1,4 +1,4 @@
-/* SUBMATRIX - shared types, constants and the patch parameter map (FM-1_730) */
+/* SUBMATRIX v2.0.0 - Acid Line Generator Types, Parameters & Layered Pattern Model (FM-1_730) */
 #ifndef SMX_TYPES_H
 #define SMX_TYPES_H
 
@@ -6,142 +6,111 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SMX_MAGIC          0x31584D53u /* 'SMX1' */
-#define SMX_FORMAT_VERSION 3u
+#define SMX_MAGIC          0x34584D53u /* 'SMX4' (v2.0.0 Acid Generator storage format) */
+#define SMX_FORMAT_VERSION 4u
 #define SMX_MAX_BLOCK      256u
-#define SMX_CTRL_BLOCK     8u          /* control-rate block (samples) */
+#define SMX_CTRL_BLOCK     8u
 
 #define SMX_STEPS          64u
-#define SMX_SLOTS          32u         /* A1..D8 */
-#define SMX_STACK_MAX      32u
-#define SMX_PRESETS        64u
-#define SMX_USER_PATCHES   16u
-#define SMX_NUM_WAVES      32u
-#define SMX_NUM_ARP_MODES  9u
+#define SMX_SLOTS          32u
+#define SMX_UNDO_MAX       8u
 
-/* ---- Patch parameters: every value is an int8 so UI / mutate / presets are generic ---- */
+/* Editable parameters (0..25):
+ * Pages (0..19, 4 per page on K1..K4 when stopped) + 6 TB-303 Performance Knobs (20..25) */
 typedef enum {
-    P_O1W = 0, P_O2W, P_O2SEMI, P_O2FINE, P_OMIX,
-    P_PHMODE, P_PHAMT,
-    P_SUBW, P_SUBOCT, P_SUBLVL,
-    P_FM, P_RING, P_NOISE,
-    P_F1TYPE, P_CUT, P_RESO, P_KBD, P_FENV, P_FDRV,
-    P_F2TYPE, P_F2CUT,
-    P_AA, P_AD, P_AS, P_AR,
-    P_FA, P_FD, P_FS, P_FR,
-    P_MA, P_MD, P_MS, P_MR, P_MDEST, P_MAMT,
-    P_L1W, P_L1RATE, P_L1SYNC, P_L1AMT, P_L1DEST,
-    P_L2W, P_L2RATE, P_L2SYNC, P_L2AMT, P_L2DEST,
-    P_GLIDE, P_GMODE,
-    P_WARM, P_BRIGHT, P_CONTOUR, P_DRIVE, P_LEVEL, P_VEL, P_RETRIG,
-    P_COUNT
-} smx_param_t;
+    /* Page 0: GLOBAL */
+    AP_BPM = 0,     /* 60..200 BPM */
+    AP_SWING,       /* 50..75 % */
+    AP_LENGTH,      /* 0..3 -> 8, 16, 32, 64 steps */
+    AP_COMPLEXITY,  /* 0..100 % */
+    /* Page 1: ENVELOPE (VCA ADSR) */
+    AP_ENV_A,       /* 0..100 */
+    AP_ENV_D,       /* 0..100 */
+    AP_ENV_S,       /* 0..100 */
+    AP_ENV_R,       /* 0..100 */
+    /* Page 2: ASPECT (303 Tone Character) */
+    AP_WAVE,        /* 0..100 (0=Saw, 100=303 Square) */
+    AP_CONTOUR,     /* 0..100 (220-550 Hz body sculpt) */
+    AP_WARM,        /* 0..100 (Missing-Fundamental FM-1 speaker weight) */
+    AP_SATUR,       /* 0..100 (Pre-filter analog saturation) */
+    /* Page 3: PATTERN (Generator Controls) */
+    AP_DENSITY,     /* 15..100 % */
+    AP_RANGE,       /* 1..3 octaves */
+    AP_SLIDE,       /* 0..100 % */
+    AP_CHAOS,       /* 0..100 % */
+    /* Page 4: AUDIO (Single-Knob FX Macros, 0=bypass) */
+    AP_COMP,        /* 0..100 % Compressor */
+    AP_DIST,        /* 0..100 % Acid Distortion */
+    AP_REVERB,      /* 0..100 % Reverb */
+    AP_DELAY,       /* 0..100 % Synced 1/8D Delay */
+    /* 6 Classic TB-303 Top Panel Performance Knobs */
+    AP_CUTOFF,      /* 0..100 % */
+    AP_RESO,        /* 0..100 % */
+    AP_ENVMOD,      /* 0..100 % */
+    AP_DECAY,       /* 0..100 % (Filter MEG Decay) */
+    AP_TUNE,        /* -12..+12 semitones */
+    AP_ACCENT,      /* 0..100 % Accent intensity */
+    AP_COUNT
+} smx_acid_param_t;
 
-typedef enum { PH_OFF = 0, PH_SUB, PH_MUL, PH_MODES } smx_phase_mode_t;
-typedef enum { F1_LP24 = 0, F1_LP12, F1_BP, F1_HP, F1_NOTCH, F1_TYPES } smx_f1_type_t;
-typedef enum { F2_OFF = 0, F2_LP, F2_HP, F2_NOTCH, F2_BP, F2_TYPES } smx_f2_type_t;
-typedef enum { MD_OFF = 0, MD_PHASE, MD_FM, MD_PITCH, MD_MIX, MD_CUT2, MD_RESO, MD_DESTS } smx_mod_dest_t;
-typedef enum { LD_OFF = 0, LD_PITCH, LD_OSC2, LD_CUT1, LD_CUT2, LD_PHASE, LD_MIX, LD_FM, LD_AMP, LD_RESO, LD_WARM, LD_DESTS } smx_lfo_dest_t;
-typedef enum { LW_TRI = 0, LW_SAWDN, LW_SAWUP, LW_SQR, LW_SH, LW_SMOOTH, LW_SINE, LW_PULSE, LW_WAVES } smx_lfo_wave_t;
-typedef enum { GL_OFF = 0, GL_LEGATO, GL_ALWAYS, GL_MODES } smx_glide_mode_t;
+typedef enum {
+    PG_GLOBAL = 0,
+    PG_ENVELOPE,
+    PG_ASPECT,
+    PG_PATTERN,
+    PG_AUDIO,
+    PG_COUNT
+} smx_param_page_t;
+
+/* Layered Step: Rhythm and Melody are strictly decoupled so GLO & 4+4 Alterers preserve the untouched layer! */
+#define SMX_RF_ON      0x01u
+#define SMX_RF_TIE     0x02u
+#define SMX_RF_ACCENT  0x04u
+#define SMX_MF_SLIDE   0x01u
 
 typedef struct {
-    char   name[12];
-    int8_t v[P_COUNT];
-} smx_patch_t;
+    uint8_t r_flags;   /* SMX_RF_ON | SMX_RF_TIE | SMX_RF_ACCENT */
+    uint8_t gate;      /* 20..100 % of step duration */
+    int8_t  degree;    /* scale degree offset or chromatic offset if chaos */
+    int8_t  oct;       /* octave offset (-1..+3) relative to track root */
+    uint8_t m_flags;   /* SMX_MF_SLIDE */
+} smx_step_t; /* 5 bytes */
 
-/* ---- Sequencer data ---- */
-#define SMX_SF_ACTIVE 0x01u
-#define SMX_SF_TIE    0x02u
-#define SMX_SF_SLIDE  0x04u
-#define SMX_SF_ACCENT 0x08u
-
-typedef struct {
-    uint8_t note;   /* MIDI note */
-    uint8_t gate;   /* 5..100 % of the step */
-    uint8_t vel;    /* 1..127 */
-    uint8_t flags;  /* SMX_SF_* */
-    uint8_t cv;     /* 0..127 Matrix curve lane */
-} smx_step_t;
-
-typedef enum { SMX_CV_OFF = 0, SMX_CV_CUTOFF, SMX_CV_PHASE, SMX_CV_RESO, SMX_CV_FM, SMX_CV_CONTOUR, SMX_CV_WARM, SMX_CV_PITCH, SMX_CV_DESTS } smx_cv_dest_t;
-typedef enum { SMX_RES_8TH = 0, SMX_RES_16TH, SMX_RES_16T, SMX_RES_32ND, SMX_RES_COUNT } smx_res_t;
+typedef enum {
+    SMX_SC_MINOR = 0,
+    SMX_SC_PHRYGIAN,
+    SMX_SC_DORIAN,
+    SMX_SC_PENTAMIN,
+    SMX_SC_BLUES,
+    SMX_SC_ACIDCHROM,
+    SMX_SC_COUNT
+} smx_scale_t;
 
 typedef struct {
-    uint8_t length;     /* 8, 16, 32 or 64 */
-    uint8_t res;        /* smx_res_t */
-    uint8_t swing;      /* 50..75 */
-    uint8_t cv_dest;    /* smx_cv_dest_t */
-    uint8_t cv_smooth;  /* 0 stepped, 1 smooth */
-    uint8_t preset;     /* 0xFF = free, else linked factory preset */
-    uint8_t used;       /* has content */
-    uint8_t pad;
+    uint8_t    used;
+    uint8_t    root;          /* MIDI root E1..D2 (28..38) */
+    uint8_t    scale;         /* smx_scale_t */
+    uint8_t    reserved;
+    int8_t     p[AP_COUNT];   /* All 26 parameters stored per track! */
     smx_step_t steps[SMX_STEPS];
-} smx_pattern_t;
+} smx_track_t; /* 4 + 26 + 320 = 350 bytes */
 
 typedef struct {
-    uint8_t slot;       /* 0..31 */
-    uint8_t repeats;    /* 1..16 */
-    int8_t  transpose;  /* -12..+12 */
-} smx_stack_entry_t;
-
-typedef enum { SMX_STACK_OFF = 0, SMX_STACK_LOOP, SMX_STACK_HOLD, SMX_STACK_MODES } smx_stack_mode_t;
-
-/* ---- Arpeggiator ---- */
-typedef enum {
-    ARP_UP = 0, ARP_DOWN, ARP_UPDOWN, ARP_DOWNUP, ARP_RANDOM,
-    ARP_ASPLAYED, ARP_OCTBOUNCE, ARP_BASSWALK, ARP_ACIDBOUNCE
-} smx_arp_mode_t;
+    uint32_t    magic;
+    uint8_t     active_slot;
+    uint8_t     speaker_mode; /* 0 = FM1 SPK (internal speaker psychoacoustic boost), 1 = LINE/PHONES */
+    uint8_t     midi_ch;      /* 0..15 */
+    uint8_t     reserved;
+    smx_track_t slots[SMX_SLOTS]; /* 32 savable Acid Tracks = 11,200 bytes! */
+} smx_save_t; /* ~11,208 bytes -> fits cleanly inside 16 KiB A/B Flash slots! */
 
 typedef struct {
-    uint8_t on;
-    uint8_t mode;     /* smx_arp_mode_t */
-    uint8_t octaves;  /* 1..4 */
-    uint8_t rate;     /* 0..5: 1/4 1/8 1/8T 1/16 1/16T 1/32 */
-    uint8_t gate;     /* 10..100 */
-    uint8_t latch;
-} smx_arp_cfg_t;
-
-/* ---- FX ---- */
-typedef struct {
-    uint8_t scr_algo, scr_drive, scr_tone, scr_mix;      /* SCREAM saturation */
-    uint8_t cho_rate, cho_depth, cho_mix;                /* CF-101 chorus     */
-    uint8_t dly_div, dly_fb, dly_pp, dly_mix;            /* DDL-1 delay       */
-    uint8_t rev_decay, rev_damp, rev_mix;                /* RV-7 reverb       */
-} smx_fx_cfg_t;
-
-typedef struct {
-    uint8_t bpm;           /* 40..220 */
-    uint8_t speaker_mode;  /* 0 = FM1 SPK, 1 = LINE/PHONES */
-    uint8_t midi_ch;       /* 0..15 */
-    uint8_t sync;          /* 0 internal, 1 external MIDI clock */
-    uint8_t preset;        /* last factory preset 0..63 */
-    uint8_t slot;          /* current pattern slot */
-    uint8_t stack_mode;    /* smx_stack_mode_t */
-    uint8_t stack_count;   /* 0..32 */
-    int8_t  oct;           /* keyboard octave offset -1..+2 */
-    uint8_t user_patch;    /* last user patch, 0xFF if factory */
-    uint8_t pad[2];
-    smx_fx_cfg_t  fx;
-    smx_arp_cfg_t arp;
-    smx_patch_t   patch;   /* current edited patch */
-} smx_global_t;
-
-typedef struct {
-    uint32_t           magic;
-    smx_global_t       g;
-    smx_stack_entry_t  stack[SMX_STACK_MAX];
-    smx_patch_t        user[SMX_USER_PATCHES];
-    smx_pattern_t      pat[SMX_SLOTS];
-} smx_save_t;
-
-/* ---- Parameter descriptors (generic UI/editing) ---- */
-typedef struct {
-    const char *name;   /* <= 6 chars for knob labels */
+    const char *name;
     int8_t      min;
     int8_t      max;
-} smx_param_desc_t;
+    int8_t      def;
+} smx_param_info_t;
 
-extern const smx_param_desc_t smx_param_desc[P_COUNT];
+extern const smx_param_info_t smx_param_info[AP_COUNT];
 
 #endif

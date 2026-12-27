@@ -1,4 +1,4 @@
-/* SUBMATRIX FM-1 Main Entry Point (FM-1_730) */
+/* SUBMATRIX v2.0.0 FM-1 Main Entry Point (FM-1_730) */
 #include "smx_hal.h"
 #include "smx/engine.h"
 #include "smx/ui.h"
@@ -42,9 +42,9 @@ int main(void)
         .write      = smx_hal_storage_write,
         .slot_count = (uint32_t)smx_hal_storage_slot_count()
     };
-    if (smx_storage_load(&sio, &g_engine.data, NULL)) {
+    if (smx_storage_load(&sio, &g_engine.bank, NULL)) {
         g_engine.flash_ok = true;
-        smx_engine_sync_params(&g_engine);
+        smx_engine_load_from_slot(&g_engine, g_engine.bank.active_slot);
     }
 
     smx_ui_init(&g_ui, smx_hal_display_framebuffer());
@@ -61,10 +61,9 @@ int main(void)
     smx_fm1_start_irqs();
     if (!audio_ok) {
         smx_fm1_show_audio_err();
-        g_ui.needs_full_redraw = true;
+        g_ui.needs_redraw = true;
     }
 
-    uint32_t saved_gen = g_engine.dirty_gen;
     uint32_t last_us = smx_hal_time_us();
     uint32_t last_led_us = last_us;
     uint32_t last_draw_us = last_us;
@@ -101,20 +100,17 @@ int main(void)
             else if (evt.type == SMX_EVT_ENC_DELTA) smx_ui_on_encoder(&g_ui, &g_engine, evt.code, evt.value);
         }
 
-        /* Explicit user hold-SAVE commits to NOR Flash A/B cleanly (allows overwriting foreign magic on explicit save) */
         if (g_ui.flash_save_req) {
             g_ui.flash_save_req = false;
-            smx_storage_result_t res = smx_storage_save(&sio, &g_engine.data, true);
+            smx_storage_result_t res = smx_storage_save(&sio, &g_engine.bank, true);
             if (res == SMX_STORE_OK) {
-                saved_gen = g_engine.dirty_gen;
                 g_engine.flash_ok = true;
                 g_engine.flash_saves++;
-                smx_ui_toast(&g_ui, "FLASH A/B SAVED OK!");
+                smx_ui_toast(&g_ui, "FLASH A/B SAVED!");
             } else {
                 smx_ui_toast(&g_ui, "FLASH SAVE ERR");
             }
-            (void)saved_gen;
-            g_ui.needs_full_redraw = true;
+            g_ui.needs_redraw = true;
         }
 
         if (now_us - last_led_us >= 40000u) {
@@ -122,7 +118,8 @@ int main(void)
             update_leds(&g_ui, &g_engine);
         }
 
-        uint32_t draw_period = (smx_hal_cpu_load_pct() > 75u) ? 100000u : 40000u;
+        /* Adaptive FPS: drop from 25 FPS (40 ms) to 12 FPS (85 ms) if audio CPU > 70% */
+        uint32_t draw_period = (smx_hal_cpu_load_pct() > 70u) ? 85000u : 40000u;
         if (now_us - last_draw_us < draw_period) {
             smx_fm1_wait_tick();
             continue;

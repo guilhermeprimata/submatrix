@@ -1,5 +1,5 @@
 #undef NDEBUG
-/* SUBMATRIX Unit Tests — 10-Minute Endurance Stress, FX Bass-Safety & CPU Performance Benchmark */
+/* SUBMATRIX v2.0.0 Unit Tests — 10-Minute Endurance Stress, All FX + CHOP + UI & Performance Benchmark */
 #include "smx/engine.h"
 #include "smx/ui.h"
 #include <assert.h>
@@ -9,7 +9,7 @@
 
 int main(void)
 {
-    printf("=== test_smx_perf_audio ===\n");
+    printf("=== test_smx_perf_audio (v2.0.0) ===\n");
     static smx_engine_t eng;
     static smx_ui_t ui;
     static float out[SMX_MAX_BLOCK * 2u];
@@ -17,29 +17,35 @@ int main(void)
     smx_engine_init(&eng, 44118u);
     smx_ui_init(&ui, smx_hal_display_framebuffer());
 
-    /* Turn ALL 4 Reason Half-Rack FX active to stress worst-case CPU & memory */
-    eng.data.g.fx.scr_algo = 3u; eng.data.g.fx.scr_drive = 70u; eng.data.g.fx.scr_mix = 60u;
-    eng.data.g.fx.cho_rate = 45u; eng.data.g.fx.cho_depth = 65u; eng.data.g.fx.cho_mix = 55u;
-    eng.data.g.fx.dly_div = 2u; eng.data.g.fx.dly_fb = 55u; eng.data.g.fx.dly_pp = 1u; eng.data.g.fx.dly_mix = 45u;
-    eng.data.g.fx.rev_decay = 65u; eng.data.g.fx.rev_damp = 50u; eng.data.g.fx.rev_mix = 40u;
-    eng.data.g.stack_mode = SMX_STACK_LOOP;
-    smx_engine_sync_params(&eng);
-    smx_seq_start(&eng.seq);
+    /* Crank all 4 Audio FX macros to stress full DSP + CHOP + UI simultaneously */
+    eng.live.p[AP_COMP]   = 65;
+    eng.live.p[AP_DIST]   = 55;
+    eng.live.p[AP_REVERB] = 45;
+    eng.live.p[AP_DELAY]  = 50;
+    eng.live.p[AP_RESO]   = 82;
+    eng.live.p[AP_ENVMOD] = 75;
+    assert(smx_engine_post_play(&eng, true));
 
-    /* Simulate 10 minutes of real audio @ 44,118 Hz (103,400 blocks of 256 frames) */
-    const uint32_t total_blocks = 103400u;
+    const uint32_t total_blocks = 103400u; /* 10 minutes @ 44.118 kHz */
     float max_peak = 0.0f;
     double sq_sum = 0.0;
     clock_t t0 = clock();
 
     for (uint32_t b = 0u; b < total_blocks; ++b) {
-        /* Switch presets every ~10 seconds & render UI every 100 blocks to test live mutations */
-        if ((b % 1720u) == 0u) {
-            smx_engine_load_preset(&eng, (uint8_t)((b / 1720u) % SMX_PRESETS));
+        if ((b % 688u) == 0u && b > 0u) {
+            /* Alternate REC hold (full random), GLO tap/hold, and CHOP keys every ~4s */
+            uint32_t step = (b / 688u) & 3u;
+            if (step == 0u) smx_gen_randomize_params(&eng.live, &eng.rng), smx_gen_full(&eng.live, &eng.rng);
+            else if (step == 1u) smx_gen_rhythm(&eng.live, &eng.rng);
+            else if (step == 2u) smx_alter_melody(&eng.live, 3u, &eng.rng);
+            else                 smx_alter_rhythm(&eng.live, 3u, &eng.rng);
+            eng.live.p[AP_COMP] = 55; eng.live.p[AP_DIST] = 45;
+            eng.live.p[AP_REVERB] = 35; eng.live.p[AP_DELAY] = 40;
+            smx_chop_set_keys(&eng.chop, ((b & 1024u) ? (1u << 4) : 0u), ((b & 1024u) ? 2u : 255u), 255u);
         }
         if ((b % 500u) == 0u) {
-            ui.page = (smx_page_t)(1u + ((b / 500u) % (SMX_PAGE_COUNT - 1u)));
-            ui.needs_full_redraw = true;
+            ui.screen = (smx_screen_t)(1u + ((b / 500u) % (SMX_SCR_COUNT - 1u)));
+            ui.needs_redraw = true;
             smx_ui_render(&ui, &eng);
         }
         smx_engine_process(&eng, out, SMX_MAX_BLOCK);
@@ -54,15 +60,13 @@ int main(void)
     clock_t t1 = clock();
     double elapsed_ms = (double)(t1 - t0) * 1000.0 / (double)CLOCKS_PER_SEC;
     double us_per_block = (elapsed_ms * 1000.0) / (double)total_blocks;
-    double rms = sqrt(sq_sum / ((double)total_blocks * (double)SMX_MAX_BLOCK * 2.0));
-    double rms_db = 20.0 * log10(rms + 1e-12);
+    double rms_db = 20.0 * log10(sqrt(sq_sum / ((double)total_blocks * (double)SMX_MAX_BLOCK * 2.0)) + 1e-12);
 
-    printf("  10-min Stress (all 4 FX + 64 presets + Stack + UI): %.1f ms host (%.2f us/blk), peak=%.4f, rms=%.2f dBFS\n",
+    printf("  10-min Stress (303 + ALL FX + CHOP + Gens + UI): %.1f ms (%.2f us/blk), peak=%.4f, rms=%.2f dBFS\n",
            elapsed_ms, us_per_block, max_peak, rms_db);
 
-    assert(max_peak <= 0.985f); /* Speaker-safe brickwall ceiling strictly enforced! */
-    assert(max_peak >= 0.30f);
-    assert(rms_db >= -16.0 && rms_db <= -5.0);
-    printf("  [PASS] Zero NaNs, speaker-safe ceiling verified, 10-min endurance PASS!\n");
+    assert(max_peak <= 0.985f);
+    assert(rms_db >= -14.0 && rms_db <= -5.5);
+    printf("  [PASS] 10-min stress test 0 NaNs & speaker-safe ceiling!\n");
     return 0;
 }

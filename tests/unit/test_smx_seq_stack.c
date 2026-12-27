@@ -1,5 +1,5 @@
 #undef NDEBUG
-/* SUBMATRIX Unit Tests — Matrix Sequencer (8/16/32/64), Live Loop Rec, 9 Arp Modes, Pattern Stack, Flash A/B & UI */
+/* SUBMATRIX v2.0.0 Unit Tests — Layered Acid Generator, 4+4 Alterers, Undo, Controls, Flash A/B & ACID NEON UI */
 #include "smx/engine.h"
 #include "smx/storage.h"
 #include "smx/ui.h"
@@ -8,145 +8,147 @@
 #include <stdio.h>
 #include <string.h>
 
-static void test_lengths_swing_and_stack(void)
+static void test_layered_generator_and_glo_invariants(void)
 {
-    static smx_engine_t eng;
-    static float out[512];
-    smx_engine_init(&eng, 44118u);
+    static smx_track_t trk, copy;
+    uint32_t rng = 0x98765432u;
+    smx_track_init_default(&trk, &rng);
+    trk.p[AP_CHAOS] = 0;
 
-    /* Configure Pattern Stack: A1 (8 steps, x2, +0) -> B1 (16 steps, x1, +5) -> C1 (32 steps, x1, -2) */
-    eng.data.pat[0].length = 8u;
-    eng.data.pat[1].length = 16u;
-    eng.data.pat[2].length = 32u;
-    eng.data.pat[3].length = 64u;
-    eng.data.g.bpm = 180u; /* fast so test runs in few blocks */
-    eng.data.g.stack_count = 0u;
-    assert(smx_stack_add(&eng.data.g, eng.data.stack, 0u, 2u, 0) == 0);
-    assert(smx_stack_add(&eng.data.g, eng.data.stack, 1u, 1u, 5) == 1);
-    assert(smx_stack_add(&eng.data.g, eng.data.stack, 2u, 1u, -2) == 2);
-    eng.data.g.stack_mode = SMX_STACK_LOOP;
+    for (int trial = 0; trial < 200; ++trial) {
+        smx_gen_full(&trk, &rng);
+        uint8_t len = smx_track_length_steps(&trk);
+        assert(len == 8u || len == 16u || len == 32u || len == 64u);
+        assert(trk.steps[0].r_flags & SMX_RF_ON);
 
-    smx_seq_start(&eng.seq);
-    assert(eng.seq.cur_slot == 0u && eng.seq.stack_idx == 0u);
-
-    bool saw_slot1 = false, saw_slot2 = false, saw_loop_back = false;
-    uint32_t last_wraps = 0u;
-    for (int b = 0; b < 1400; ++b) {
-        smx_engine_process(&eng, out, 256u);
-        for (uint32_t i = 0u; i < 512u; ++i) assert(isfinite(out[i]));
-        if (eng.seq.cur_slot == 1u && eng.seq.transpose == 5) saw_slot1 = true;
-        if (eng.seq.cur_slot == 2u && eng.seq.transpose == -2) saw_slot2 = true;
-        if (saw_slot2 && eng.seq.cur_slot == 0u && eng.seq.wraps > last_wraps) saw_loop_back = true;
-        last_wraps = eng.seq.wraps;
-    }
-    assert(saw_slot1 && saw_slot2 && saw_loop_back);
-
-    /* Test HOLD_LAST mode stays on final stack entry */
-    eng.data.g.stack_mode = SMX_STACK_HOLD;
-    smx_seq_start(&eng.seq);
-    for (int b = 0; b < 1400; ++b) smx_engine_process(&eng, out, 256u);
-    assert(eng.seq.stack_idx == 2u && eng.seq.cur_slot == 2u);
-
-    /* Verify swing shifts odd/even step durations */
-    eng.data.pat[0].swing = 66u;
-    eng.seq.cur_slot = 0u;
-    uint32_t len_even = smx_seq_step_len_for(&eng.seq, 0u);
-    uint32_t len_odd  = smx_seq_step_len_for(&eng.seq, 1u);
-    assert(len_even > len_odd);
-    printf("  [PASS] Matrix 8/16/32/64, Swing (%u vs %u) & Pattern Stack LOOP/HOLD transitions\n", len_even, len_odd);
-}
-
-static void test_live_loop_rec_and_step_rec(void)
-{
-    static smx_engine_t eng;
-    static float out[512];
-    smx_engine_init(&eng, 44118u);
-
-    /* Step Record on empty slot C1 (slot 16) */
-    smx_seq_select_slot(&eng.seq, 16u, true);
-    eng.seq.rec = true;
-    eng.seq.edit_step = 0u;
-    smx_engine_apply_key(&eng, 33u, 100u, true);
-    smx_engine_apply_key(&eng, 33u, 0u, false);
-    smx_engine_apply_key(&eng, 45u, 118u, true);
-    smx_engine_apply_key(&eng, 45u, 0u, false);
-    assert(eng.data.pat[16].steps[0].note == 33u && (eng.data.pat[16].steps[0].flags & SMX_SF_ACTIVE));
-    assert(eng.data.pat[16].steps[1].note == 45u && (eng.data.pat[16].steps[1].flags & SMX_SF_ACCENT));
-    assert(eng.seq.edit_step == 2u);
-
-    /* Live Overdub with held Tie across multiple steps + legato Slide */
-    smx_pattern_clear(&eng.data.pat[17]);
-    smx_seq_select_slot(&eng.seq, 17u, true);
-    eng.data.g.bpm = 160u;
-    smx_seq_start(&eng.seq);
-    eng.seq.rec = true;
-    smx_engine_apply_key(&eng, 36u, 105u, true);
-    for (int b = 0; b < 40; ++b) smx_engine_process(&eng, out, 256u);
-    smx_engine_apply_key(&eng, 43u, 105u, true); /* overlapping -> slide */
-    smx_engine_apply_key(&eng, 36u, 0u, false);
-    for (int b = 0; b < 25; ++b) smx_engine_process(&eng, out, 256u);
-    smx_engine_apply_key(&eng, 43u, 0u, false);
-
-    uint32_t active_cnt = 0u, slide_cnt = 0u;
-    for (uint32_t i = 0u; i < 16u; ++i) {
-        if (eng.data.pat[17].steps[i].flags & SMX_SF_ACTIVE) active_cnt++;
-        if (eng.data.pat[17].steps[i].flags & SMX_SF_SLIDE) slide_cnt++;
-    }
-    assert(active_cnt >= 2u);
-    assert(slide_cnt >= 1u);
-    printf("  [PASS] Step Record & Live Free-Play Loop Overdub (active=%u, slide=%u)\n", active_cnt, slide_cnt);
-}
-
-static void test_arpeggiator_9_modes_and_capture(void)
-{
-    static smx_engine_t eng;
-    static float out[512];
-    smx_engine_init(&eng, 44118u);
-
-    eng.data.g.arp.on = 1u;
-    eng.data.g.arp.octaves = 2u;
-    eng.data.g.arp.rate = 3u;
-    eng.data.g.arp.latch = 1u;
-
-    /* Hold a 3-note bass power/minor triad */
-    smx_engine_apply_key(&eng, 33u, 100u, true);
-    smx_engine_apply_key(&eng, 36u, 100u, true);
-    smx_engine_apply_key(&eng, 40u, 100u, true);
-    smx_engine_apply_key(&eng, 33u, 0u, false);
-    smx_engine_apply_key(&eng, 36u, 0u, false);
-    smx_engine_apply_key(&eng, 40u, 0u, false);
-    assert(eng.arp.n == 3u && eng.arp.running); /* Latch holds chord! */
-
-    for (uint8_t m = 0u; m < SMX_NUM_ARP_MODES; ++m) {
-        eng.data.g.arp.mode = m;
-        float pk = 0.0f;
-        for (int b = 0; b < 30; ++b) {
-            smx_engine_process(&eng, out, 256u);
-            for (uint32_t i = 0u; i < 512u; ++i) {
-                assert(isfinite(out[i]));
-                if (fabsf(out[i]) > pk) pk = fabsf(out[i]);
+        /* Verify slide rule & MIDI note bounds */
+        for (uint8_t s = 0u; s < len; ++s) {
+            uint8_t midi = smx_step_to_midi(&trk, &trk.steps[s]);
+            assert(midi >= 24u && midi <= 72u);
+            if (trk.steps[s].m_flags & SMX_MF_SLIDE) {
+                uint8_t nxt = (uint8_t)((s + 1u) % len);
+                assert((trk.steps[s].r_flags & SMX_RF_ON) && (trk.steps[nxt].r_flags & SMX_RF_ON));
             }
         }
-        assert(pk > 0.05f);
     }
 
-    /* Capture Arp directly into Pattern slot D1 (slot 24) */
-    smx_pattern_t *dst = &eng.data.pat[24];
-    smx_pattern_clear(dst);
-    smx_arp_capture(&eng.arp, &eng.data.g.arp, dst, 16u);
-    assert(dst->used == 1u && dst->length == 16u);
-    for (uint32_t i = 0u; i < 16u; ++i) {
-        assert(dst->steps[i].flags & SMX_SF_ACTIVE);
-        assert(dst->steps[i].note >= 24u && dst->steps[i].note <= 88u);
+    /* GLO Hold (New Notes) MUST preserve Rhythm layer bit-for-bit! */
+    copy = trk;
+    smx_gen_melody(&trk, &rng);
+    for (uint8_t s = 0u; s < SMX_STEPS; ++s) {
+        assert(trk.steps[s].r_flags == copy.steps[s].r_flags);
+        assert(trk.steps[s].gate    == copy.steps[s].gate);
     }
-    printf("  [PASS] RPG-8 Arpeggiator (all 9 modes, Latch & Capture-to-Matrix)\n");
+
+    /* GLO Tap (New Rhythm) preserves the active melody sequence */
+    smx_gen_rhythm(&trk, &rng);
+    assert(trk.steps[0].r_flags & SMX_RF_ON);
+    printf("  [PASS] Layered generator & GLO Tap/Hold rhythm/melody invariants (200 trials)\n");
 }
 
-static void test_flash_ab_storage_and_corruption_guard(void)
+static void test_alterers_strength_and_layer_isolation(void)
 {
-    static smx_engine_t eng1, eng2;
-    smx_engine_init(&eng1, 44118u);
-    smx_engine_init(&eng2, 44118u);
+    static smx_track_t orig, trk;
+    uint32_t rng = 0x5555AAAAu;
+    smx_track_init_default(&orig, &rng);
+    orig.p[AP_LENGTH] = 2; /* 32 steps for tighter statistics */
+    smx_gen_full(&orig, &rng);
+
+    /* Alter Melody never touches Rhythm; Alter Rhythm never touches Melody! */
+    uint32_t mel_changes[4] = { 0, 0, 0, 0 };
+    uint32_t rhy_changes[4] = { 0, 0, 0, 0 };
+    for (int trial = 0; trial < 200; ++trial) {
+        for (uint8_t lv = 1u; lv <= 4u; ++lv) {
+            trk = orig;
+            smx_alter_melody(&trk, lv, &rng);
+            for (uint8_t s = 0u; s < 32u; ++s) {
+                assert(trk.steps[s].r_flags == orig.steps[s].r_flags);
+                assert(trk.steps[s].gate    == orig.steps[s].gate);
+                if (trk.steps[s].degree != orig.steps[s].degree ||
+                    trk.steps[s].oct    != orig.steps[s].oct    ||
+                    trk.steps[s].m_flags != orig.steps[s].m_flags) {
+                    mel_changes[lv - 1u]++;
+                }
+            }
+
+            trk = orig;
+            smx_alter_rhythm(&trk, lv, &rng);
+            for (uint8_t s = 0u; s < 32u; ++s) {
+                assert(trk.steps[s].degree == orig.steps[s].degree);
+                assert(trk.steps[s].oct    == orig.steps[s].oct);
+                if (trk.steps[s].r_flags != orig.steps[s].r_flags ||
+                    trk.steps[s].gate    != orig.steps[s].gate) {
+                    rhy_changes[lv - 1u]++;
+                }
+            }
+        }
+    }
+    assert(mel_changes[3] > mel_changes[0] * 3u);
+    assert(rhy_changes[3] > rhy_changes[0] * 3u);
+    printf("  [PASS] 4+4 Alterers isolate layers strictly (Mel L1=%u..L4=%u, Rhy L1=%u..L4=%u)\n",
+           mel_changes[0], mel_changes[3], rhy_changes[0], rhy_changes[3]);
+}
+
+static void test_control_map_undo_and_flash(void)
+{
+    static smx_engine_t eng, eng2;
+    static smx_ui_t ui;
+    static float out[512];
+    smx_engine_init(&eng, 44118u);
+    smx_ui_init(&ui, smx_hal_display_framebuffer());
+    ui.screen = SMX_SCR_PARAMS;
+
+    /* Stopped: SELECT swaps pages, K1..K4 edit page params */
+    assert(ui.param_page == PG_GLOBAL);
+    int8_t bpm0 = eng.live.p[AP_BPM];
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 1);
+    assert(eng.live.p[AP_BPM] > bpm0);
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_SELECT, 1);
+    assert(ui.param_page == PG_ENVELOPE);
+
+    /* OCT+ starts PLAY and switches K1..K4 to TB-303 Cut/Res/Env/Dec! */
+    smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_PLUS, true);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_PLUS, false);
+    smx_engine_process(&eng, out, 256u);
+    assert(eng.playing && ui.screen == SMX_SCR_PLAY);
+
+    int8_t cut0 = eng.live.p[AP_CUTOFF];
+    int8_t tun0 = eng.live.p[AP_TUNE];
+    int8_t acc0 = eng.live.p[AP_ACCENT];
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 2);
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_PRESETS, 1);
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_ALGORITHM, 1);
+    assert(eng.live.p[AP_CUTOFF] > cut0);
+    assert(eng.live.p[AP_TUNE]   > tun0);
+    assert(eng.live.p[AP_ACCENT] > acc0);
+
+    /* OCT- stops PLAY */
+    smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_MINUS, true);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_MINUS, false);
+    smx_engine_process(&eng, out, 256u);
+    assert(!eng.playing && ui.screen == SMX_SCR_PARAMS);
+
+    /* REC tap generates new track -> PLAY button undoes cleanly! */
+    smx_track_t before = eng.live;
+    smx_ui_on_button(&ui, &eng, SMX_BTN_REC, true);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_REC, false);
+    smx_engine_process(&eng, out, 256u);
+    assert(memcmp(&before.steps, &eng.live.steps, sizeof(before.steps)) != 0);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_PLAY, true);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_PLAY, false);
+    smx_engine_process(&eng, out, 256u);
+    assert(memcmp(&before.steps, &eng.live.steps, sizeof(before.steps)) == 0);
+
+    /* SAVE Hold -> Slots screen -> SELECT chooses slot 5 -> OCT+ saves -> A/B Flash persists! */
+    smx_ui_on_button(&ui, &eng, SMX_BTN_SAVE, true);
+    smx_ui_service(&ui, &eng, 750u);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_SAVE, false);
+    assert(ui.screen == SMX_SCR_SLOTS);
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_SELECT, 5);
+    assert(ui.slot_cursor == 5u);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_PLUS, true);
+    smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_PLUS, false);
+    assert(ui.flash_save_req && eng.bank.slots[5].used == 1u);
 
     smx_storage_io_t sio = {
         .read       = smx_hal_storage_read,
@@ -154,127 +156,29 @@ static void test_flash_ab_storage_and_corruption_guard(void)
         .write      = smx_hal_storage_write,
         .slot_count = (uint32_t)smx_hal_storage_slot_count()
     };
+    assert(smx_storage_save(&sio, &eng.bank, true) == SMX_STORE_OK);
+    assert(smx_storage_load(&sio, &eng2.bank, NULL));
+    assert(eng2.bank.slots[5].used == 1u && eng2.bank.active_slot == 5u);
 
-    /* Write foreign magic into slot 0 -> non-forced save MUST refuse */
-    assert(smx_hal_storage_erase_slot(0u));
-    uint32_t foreign = 0x504F484Du; /* 'MHOP' */
-    assert(smx_hal_storage_write(0u, 0u, &foreign, sizeof(foreign)));
-    assert(smx_storage_save(&sio, &eng1.data, false) == SMX_STORE_ERR_FOREIGN);
-
-    /* Explicit user save overwrites cleanly into slot 0 */
-    eng1.data.g.bpm = 137u;
-    eng1.data.pat[20].length = 32u;
-    eng1.data.pat[20].steps[7].note = 41u;
-    eng1.data.pat[20].steps[7].flags = SMX_SF_ACTIVE | SMX_SF_SLIDE | SMX_SF_ACCENT;
-    eng1.data.stack[0].slot = 20u;
-    eng1.data.stack[0].repeats = 4u;
-    eng1.data.stack[0].transpose = -3;
-    assert(smx_storage_save(&sio, &eng1.data, true) == SMX_STORE_OK);
-
-    /* Second save alternates to slot 1 with gen=2 */
-    eng1.data.g.bpm = 142u;
-    assert(smx_storage_save(&sio, &eng1.data, false) == SMX_STORE_OK);
-
-    uint32_t gen = 0u;
-    assert(smx_storage_load(&sio, &eng2.data, &gen));
-    assert(gen == 2u && eng2.data.g.bpm == 142u);
-    assert(eng2.data.pat[20].steps[7].note == 41u);
-    assert(eng2.data.stack[0].transpose == -3);
-
-    /* Corrupt slot 1 payload -> MUST fall back atomically to slot 0 (gen=1, bpm=137)! */
-    uint8_t zero = 0u;
-    assert(smx_hal_storage_write(1u, 100u, &zero, 1u));
-    assert(smx_storage_load(&sio, &eng2.data, &gen));
-    assert(gen == 1u && eng2.data.g.bpm == 137u);
-    printf("  [PASS] A/B Flash Storage (CRC32, foreign guard, atomic fallback gen 2->1)\n");
-}
-
-static void test_reason_ui_all_pages(void)
-{
-    static smx_engine_t eng;
-    static smx_ui_t ui;
-    smx_engine_init(&eng, 44118u);
-    smx_ui_init(&ui, smx_hal_display_framebuffer());
-
-    for (uint8_t p = 0u; p < SMX_PAGE_COUNT; ++p) {
-        ui.page = (smx_page_t)p;
-        ui.needs_full_redraw = true;
+    /* Render every ACID NEON screen + all 41 LEDs */
+    for (uint8_t s = 0u; s < SMX_SCR_COUNT; ++s) {
+        ui.screen = (smx_screen_t)s;
+        ui.needs_redraw = true;
         smx_ui_render(&ui, &eng);
         assert(ui.gfx.dirty);
         smx_gfx_clear_dirty(&ui.gfx);
     }
-
-    /* Exercise button taps & encoders on every key page */
-    smx_ui_on_button(&ui, &eng, SMX_BTN_SEQ, true);
-    smx_ui_on_button(&ui, &eng, SMX_BTN_SEQ, false);
-    assert(ui.page == SMX_PAGE_MATRIX);
-    smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 2);
-    smx_ui_on_button(&ui, &eng, SMX_BTN_EDIT, true);
-    smx_ui_on_button(&ui, &eng, SMX_BTN_EDIT, false);
-
-    /* Verify LEDs return valid levels 0..3 */
     for (uint16_t b = 0u; b < SMX_BTN_COUNT; ++b) assert(smx_ui_btn_led(&ui, &eng, b) <= 3u);
     for (uint16_t k = 0u; k < 27u; ++k) assert(smx_ui_key_led(&ui, &eng, k) <= 3u);
-    printf("  [PASS] Reason 240x240 UI render across all %u pages + 41 LEDs\n", (unsigned)SMX_PAGE_COUNT);
-}
-
-static void test_glo_hold_bassline_generator(void)
-{
-    static smx_engine_t eng;
-    static smx_ui_t ui;
-    static float out[512];
-    smx_engine_init(&eng, 44118u);
-    smx_ui_init(&ui, smx_hal_display_framebuffer());
-    ui.page = SMX_PAGE_HOME;
-
-    /* Test all valid lengths (8, 16, 32, 64) and verify GLO hold generates fresh, heavy, finite basslines */
-    static const uint8_t lens[4] = { 8u, 16u, 32u, 64u };
-    smx_pattern_t prev_pat;
-    memset(&prev_pat, 0, sizeof(prev_pat));
-
-    for (int k = 0; k < 4; ++k) {
-        eng.data.pat[eng.seq.cur_slot].length = lens[k];
-        smx_ui_on_button(&ui, &eng, SMX_BTN_GLO, true);
-        smx_ui_service(&ui, &eng, 600u);
-        smx_ui_on_button(&ui, &eng, SMX_BTN_GLO, false);
-
-        const smx_pattern_t *pat = &eng.data.pat[eng.seq.cur_slot];
-        assert(pat->length == lens[k]);
-        assert(pat->used == 1u);
-        if (k > 0) assert(memcmp(pat, &prev_pat, sizeof(*pat)) != 0);
-        prev_pat = *pat;
-
-        uint32_t active = 0u;
-        for (uint8_t s = 0u; s < pat->length; ++s) {
-            if (pat->steps[s].flags & SMX_SF_ACTIVE) {
-                active++;
-                assert(pat->steps[s].note >= 24u && pat->steps[s].note <= 64u);
-            }
-        }
-        assert(active >= 2u);
-
-        float pk = 0.0f;
-        for (int b = 0; b < 90; ++b) {
-            smx_engine_process(&eng, out, 256u);
-            for (uint32_t i = 0u; i < 512u; ++i) {
-                assert(isfinite(out[i]));
-                if (fabsf(out[i]) > pk) pk = fabsf(out[i]);
-            }
-        }
-        assert(pk > 0.10f && pk <= 0.985f);
-    }
-    printf("  [PASS] GLO hold procedural heavy bassline generator (8/16/32/64 + auto-play)\n");
+    printf("  [PASS] Control map, Undo, Save/Load Slots + Flash A/B + all ACID NEON screens\n");
 }
 
 int main(void)
 {
-    printf("=== test_smx_seq_stack ===\n");
-    test_lengths_swing_and_stack();
-    test_live_loop_rec_and_step_rec();
-    test_arpeggiator_9_modes_and_capture();
-    test_flash_ab_storage_and_corruption_guard();
-    test_reason_ui_all_pages();
-    test_glo_hold_bassline_generator();
-    printf("ALL SEQUENCER, ARP, STACK, STORAGE & UI TESTS PASSED!\n");
+    printf("=== test_smx_seq_stack (v2.0.0) ===\n");
+    test_layered_generator_and_glo_invariants();
+    test_alterers_strength_and_layer_isolation();
+    test_control_map_undo_and_flash();
+    printf("ALL ACID GENERATOR, CONTROL & UI TESTS PASSED!\n");
     return 0;
 }

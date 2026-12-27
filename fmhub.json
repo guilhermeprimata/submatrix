@@ -1,6 +1,6 @@
 {
-  "what": "Standalone Propellerhead Reason SubTractor + Matrix inspired monophonic heavy bass synthesizer firmware for M-VAVE FM-1 (FM-1_730) with 32 band-limited wavetables, phase offset modulation, dual filter, missing-fundamental speaker psychoacoustics, 8/16/32/64-step Matrix sequencer with CV lane, live loop recording, 9-mode RPG-8 arpeggiator, 32-slot pattern bank, 32-step Pattern Stack, 64 heavy bass presets, and bass-safe half-rack FX.",
-  "kinds": ["synth", "bass", "sequencer"],
+  "what": "TB-303 style random acid line generator firmware for M-VAVE FM-1 (FM-1_730): authentic PolyBLEP + transistor square + 4-pole 18dB diode ladder + RC accent/slide, layered rhythm/melody generator & 4+4 strength mutators, 5x4 synth/FX pages, live 6-knob TB-303 play mode, 27-key Moon CHOP FX, 32 Flash cassette slots, reactive ACID BLOB mascot UI, and visual FM-1 HELP map.",
+  "kinds": ["synth", "acid", "sequencer"],
   "play": "https://audiotech.projetoprimata.com/",
   "verify": "hub-pending"
 }

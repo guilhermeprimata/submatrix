@@ -1,4 +1,4 @@
-/* SUBMATRIX - Propellerhead Reason inspired 240x240 RGB565 UI & 41-LED driver */
+/* SUBMATRIX v2.0.0 - ACID NEON 240x240 RGB565 UI, Mascot, Help Map & 41-LED Controller */
 #ifndef SMX_UI_HEADER_H
 #define SMX_UI_HEADER_H
 
@@ -12,64 +12,49 @@
 
 /* Canonical M-VAVE FM-1 panel button IDs (0..13) */
 typedef enum {
-    SMX_BTN_OCT_MINUS = 0,
-    SMX_BTN_OCT_PLUS  = 1,
-    SMX_BTN_FX        = 2,
-    SMX_BTN_SEL       = 3,
-    SMX_BTN_ENV       = 4,
-    SMX_BTN_LFO       = 5,
-    SMX_BTN_EDIT      = 6,
-    SMX_BTN_GLO       = 7,
-    SMX_BTN_HOME      = 8,
-    SMX_BTN_SAVE      = 9,
-    SMX_BTN_ARP       = 10,
-    SMX_BTN_SEQ       = 11,
-    SMX_BTN_PLAY      = 12,
-    SMX_BTN_REC       = 13,
+    SMX_BTN_OCT_MINUS = 0, /* STOP / Cancel slot */
+    SMX_BTN_OCT_PLUS  = 1, /* PLAY / Confirm slot */
+    SMX_BTN_FX        = 2, /* Alter Melody Level 1 (Weak) */
+    SMX_BTN_SEL       = 3, /* Alter Melody Level 2 (Med-Weak) */
+    SMX_BTN_ENV       = 4, /* Alter Melody Level 3 (Medium) */
+    SMX_BTN_LFO       = 5, /* Alter Melody Level 4 (Strong) */
+    SMX_BTN_EDIT      = 6, /* Tap: HELP / Hold + K1..K4: Edit params during play */
+    SMX_BTN_GLO       = 7, /* Tap: New Rhythm (keep notes) / Hold: New Notes (keep rhythm) */
+    SMX_BTN_HOME      = 8, /* Alter Rhythm Level 1 (Weak) */
+    SMX_BTN_SAVE      = 9, /* Tap: Alter Rhythm Level 2 / Hold: Save/Load Slots screen */
+    SMX_BTN_ARP       = 10,/* Alter Rhythm Level 3 (Medium) */
+    SMX_BTN_SEQ       = 11,/* Alter Rhythm Level 4 (Strong) */
+    SMX_BTN_PLAY      = 12,/* Tap: UNDO (8 levels) / Hold: Speaker Mode FM1 SPK <-> LINE */
+    SMX_BTN_REC       = 13,/* Tap: New Full Line (params) / Hold: Randomize All + New Line */
     SMX_BTN_COUNT     = 14
 } smx_btn_t;
 
 /* Canonical physical FM-1 encoder IDs (0..6) */
 typedef enum {
-    SMX_ENC_K1        = 0,
-    SMX_ENC_K2        = 1,
-    SMX_ENC_K3        = 2,
-    SMX_ENC_K4        = 3,
-    SMX_ENC_ALGORITHM = 4,
-    SMX_ENC_PRESETS   = 5,
-    SMX_ENC_SELECT    = 6,
+    SMX_ENC_K1        = 0, /* Page param 1 (stopped) | 303 CUTOFF (playing) */
+    SMX_ENC_K2        = 1, /* Page param 2 (stopped) | 303 RESONANCE (playing) */
+    SMX_ENC_K3        = 2, /* Page param 3 (stopped) | 303 ENV MOD (playing) */
+    SMX_ENC_K4        = 3, /* Page param 4 (stopped) | 303 DECAY (playing) */
+    SMX_ENC_ALGORITHM = 4, /* 303 ACCENT */
+    SMX_ENC_PRESETS   = 5, /* 303 TUNING */
+    SMX_ENC_SELECT    = 6, /* Parameter Page / Slot / Help Page switcher */
     SMX_ENC_COUNT     = 7
 } smx_enc_t;
 
-/* Propellerhead Reason RGB565 Palette */
-#define R_BLACK      0x0000u
-#define R_WHITE      0xFFFFu
-#define R_SUB_BG     0x4B0Fu /* SubTractor Steel Blue (#4A6278) */
-#define R_SUB_HI     0x6C33u /* SubTractor Light Plate (#6B849A) */
-#define R_SUB_DARK   0x2187u /* SubTractor Dark Chassis (#24313D) */
-#define R_SUB_DEEP   0x10E4u /* Deep recessed groove */
-#define R_RACK_EAR   0x8CD4u /* Aluminum rack ear (#8D99A6) */
-#define R_RACK_SHAD  0x31A7u /* Rack shadow */
-#define R_SCREW      0xBDF7u /* Metallic screw */
-#define R_SCREW_SLOT 0x10C4u /* Screw slot */
-#define R_LCD_BG     0x1103u /* Reason LCD Dark Green BG (#142318) */
-#define R_LCD_GRN    0x9F4Du /* Reason LCD Green Glow (#9CE86A) */
-#define R_LCD_DIM    0x3AE6u /* Dim LCD grid/text */
-#define R_LCD_AMB    0xFD84u /* Reason Amber (#FFB020) */
-#define R_MAT_BG     0x1904u /* Matrix Graphite (#1C2026) */
-#define R_MAT_PANEL  0x2966u /* Matrix Sub-Panel */
-#define R_MAT_WOOD   0x69E4u /* Vintage Matrix Wood Trim (#6E3F24) */
-#define R_MAT_WOODH  0x8AC5u /* Wood highlight */
-#define R_LED_RED    0xF904u /* Matrix Red LED ON (#FF2222) */
-#define R_LED_GLOW   0xFBC8u /* LED Core Glow (#FF7840) */
-#define R_LED_OFF    0x3882u /* Matrix Red LED OFF (#3A1212) */
-#define R_LED_GRN    0x27E6u /* Green active LED */
-#define R_LED_GRNOFF 0x09C1u /* Dim green LED */
-#define R_SCREAM_YEL 0xF645u /* Scream Yellow (#F2C929) */
-#define R_CHO_CYN    0x3DDBu /* CF-101 Cyan (#38B8D8) */
-#define R_DLY_BLU    0x4B75u /* DDL-1 Steel Blue */
-#define R_REV_GRY    0x4229u /* RV-7 Graphite */
-#define R_TRANSP     0x0001u /* Transparent text bg sentinel */
+/* ACID NEON RGB565 Palette */
+#define AN_BG       0x0841u /* Deep Void Black */
+#define AN_PANEL    0x10A3u /* Dark Slate Grid */
+#define AN_PANEL2   0x1925u /* Raised Panel */
+#define AN_GRID     0x2967u /* Subtle Grid Lines */
+#define AN_YEL      0xFFE0u /* Electric Acid Yellow */
+#define AN_GRN      0x3FE6u /* Neon Slime Green */
+#define AN_MAG      0xF81Bu /* Hot Acid Magenta */
+#define AN_CYN      0x07FFu /* Cyber Cyan */
+#define AN_ORG      0xFC60u /* Blaze Orange */
+#define AN_RED      0xF904u /* Laser Red */
+#define AN_WHT      0xFFFFu /* Crisp White */
+#define AN_DIM      0x632Cu /* Muted Label Gray */
+#define AN_TRANSP   0x0001u
 
 /* Framebuffer + dirty rectangle tracker */
 typedef struct {
@@ -85,67 +70,77 @@ void smx_gfx_put_pixel(smx_gfx_t *g, int x, int y, uint16_t c);
 void smx_gfx_fill_rect(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t c);
 void smx_gfx_draw_rect(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t c);
 void smx_gfx_draw_line(smx_gfx_t *g, int x0, int y0, int x1, int y1, uint16_t c);
+void smx_gfx_fill_circle(smx_gfx_t *g, int cx, int cy, int r, uint16_t c);
+void smx_gfx_draw_circle(smx_gfx_t *g, int cx, int cy, int r, uint16_t c);
 void smx_gfx_draw_text(smx_gfx_t *g, uint16_t x, uint16_t y, const char *s,
                        uint16_t fg, uint16_t bg, uint8_t scale);
 
-/* Propellerhead Reason primitives (core/smx_gfx_reason.c) */
-void smx_gfx_draw_rack_frame(smx_gfx_t *g, uint16_t bg, bool wood_trim,
-                             const char *module_name, const char *badge, uint16_t badge_col);
-void smx_gfx_draw_panel(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-                        uint16_t fill, bool raised);
-void smx_gfx_draw_lcd(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t bg);
-void smx_gfx_draw_knob(smx_gfx_t *g, int cx, int cy, int r, uint8_t pct_0_100,
-                       uint16_t arc_col, const char *label, const char *val_txt, uint16_t bg);
-void smx_gfx_draw_vslider(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-                          uint8_t pct_0_100, uint16_t fill_col, const char *label, const char *val_txt, uint16_t bg);
-void smx_gfx_draw_led(smx_gfx_t *g, int cx, int cy, int r, bool on, uint16_t on_col, uint16_t off_col);
-void smx_gfx_draw_cable(smx_gfx_t *g, int x0, int y0, int x1, int y1, int sag, uint16_t col, uint16_t hi_col);
+/* ACID NEON high-impact widgets (core/smx_gfx_acid.c) */
+void smx_gfx_acid_knob(smx_gfx_t *g, int cx, int cy, int r, uint8_t pct,
+                       uint16_t col, const char *label, const char *val);
+void smx_gfx_acid_blob(smx_gfx_t *g, int cx, int cy, int r, float cutoff, float reso,
+                       float accent_flash, float slide_amt, float dist_amt, uint32_t anim_ms);
+void smx_gfx_acid_cassette(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
+                           const char *label, bool used, bool selected, bool cur_active, uint16_t col);
+void smx_gfx_acid_help_board(smx_gfx_t *g, uint32_t anim_ms);
 
-/* UI Pages */
+/* UI Screens */
 typedef enum {
-    SMX_PAGE_SPLASH = 0,
-    SMX_PAGE_HOME,       /* SubTractor Performance Faceplate (Scope + 4 Big Knobs + LCD) */
-    SMX_PAGE_OSC,        /* SubTractor Dual Oscillator + Phase Offset + Sub/FM/Ring */
-    SMX_PAGE_ENV,        /* SubTractor Vertical ADSR Sliders (AMP / FILTER / MOD) */
-    SMX_PAGE_LFO,        /* SubTractor Dual LFO Rack (LFO 1 / LFO 2) */
-    SMX_PAGE_MATRIX,     /* Matrix Pattern Sequencer (Red LED Grid + CV Bars + 8/16/32/64) */
-    SMX_PAGE_STACK,      /* Pattern Bank (A1..D8) + Pattern Stack Queue */
-    SMX_PAGE_ARP,        /* RPG-8 Arpeggiator Rack (9 Modes + Latch + Capture) */
-    SMX_PAGE_FX,         /* Reason Half-Rack FX (SCREAM / CF-101 / DDL-1 / RV-7) */
-    SMX_PAGE_GLOBAL,     /* Global Settings, Speaker Mode & Hardware Telemetry */
-    SMX_PAGE_COUNT
-} smx_page_t;
+    SMX_SCR_SPLASH = 0,
+    SMX_SCR_PARAMS,      /* Default when stopped (or EDIT held): 5 Color Tabs x 4 Neon Knobs */
+    SMX_SCR_PLAY,        /* Active playback: 16-LED Ring + Reactive ACID BLOB + 6 TB-303 Top HUD + Scope */
+    SMX_SCR_SLOTS,       /* SAVE hold: 32 Cassette Slots (A1..D8), SAVE/LOAD toggle, OCT+ confirm / OCT- cancel */
+    SMX_SCR_HELP,        /* EDIT tap: FM-1 Visual Map + 3 interactive explanation pages */
+    SMX_SCR_SCREENSAVER, /* 30s idle stopped: Floating Blob over Synthwave Acid Grid */
+    SMX_SCR_COUNT
+} smx_screen_t;
+
+/* Fun trigger animation overlays (~650 ms) */
+typedef enum {
+    SMX_FXANIM_NONE = 0,
+    SMX_FXANIM_DICE,     /* REC tap: rolling acid dice */
+    SMX_FXANIM_SLOTMACH, /* REC hold: slot machine parameter jackpots */
+    SMX_FXANIM_DRUM,     /* GLO tap: bouncing rhythm drum */
+    SMX_FXANIM_NOTES,    /* GLO hold: raining acid notes */
+    SMX_FXANIM_ALTER_M,  /* FX..LFO: pulsing melody strength bar */
+    SMX_FXANIM_ALTER_R,  /* HOME..SEQ: pulsing rhythm strength bar */
+    SMX_FXANIM_TAPESAVE  /* Cassette save confirmation */
+} smx_fxanim_t;
 
 typedef struct {
-    smx_gfx_t  gfx;
-    smx_page_t page;
-    smx_page_t prev_page;
+    smx_gfx_t    gfx;
+    smx_screen_t screen;
+    smx_screen_t return_screen;
 
-    uint8_t    home_sub;     /* 0: CUT/RES/WRM/CNT, 1: BRT/GLD/FENV/DRV, 2: SUB/PHS/FM/LVL */
-    uint8_t    osc_sub;      /* 0: O1/O2/MIX/PHS, 1: PHM/SEMI/FINE/SUB, 2: SUBW/OCT/FM/RNG */
-    uint8_t    env_tab;      /* 0: AMP, 1: FILTER, 2: MOD, 3: MOD ROUTING */
-    uint8_t    lfo_tab;      /* 0: LFO 1, 1: LFO 2 */
-    uint8_t    fx_tab;       /* 0: SCREAM, 1: CF-101, 2: DDL-1, 3: RV-7 */
-    uint8_t    mat_sub;      /* 0: STEP EDIT, 1: CV CURVE & LOOP */
-    uint8_t    mat_page;     /* 0..3 for 64-step viewing */
-    uint8_t    stack_cursor; /* 0..31 */
-    uint8_t    bank_cursor;  /* 0..31 */
+    smx_param_page_t param_page; /* 0..4: GLOBAL, ENVELOPE, ASPECT, PATTERN, AUDIO */
+    uint8_t      slot_cursor;    /* 0..31 */
+    bool         slot_mode_load; /* false=SAVE, true=LOAD */
+    bool         slot_confirm_overwrite;
+    uint8_t      help_page;      /* 0..2 */
 
-    bool       btn_down[SMX_BTN_COUNT];
-    uint16_t   btn_hold_ms[SMX_BTN_COUNT];
-    bool       btn_hold_fired[SMX_BTN_COUNT];
+    /* Button hold tracking */
+    bool         btn_down[SMX_BTN_COUNT];
+    uint16_t     btn_hold_ms[SMX_BTN_COUNT];
+    bool         btn_hold_fired[SMX_BTN_COUNT];
 
-    uint32_t   splash_ms;
-    uint32_t   anim_ms;
-    char       toast[28];
-    uint16_t   toast_ms;
-    bool       needs_full_redraw;
-    bool       flash_save_req;
-    uint16_t   save_led_ms;
+    /* Flash & Animation State */
+    uint32_t     splash_ms;
+    uint32_t     anim_ms;
+    uint32_t     idle_ms;
+    uint16_t     beat1_flash_ms;
+    smx_fxanim_t fxanim;
+    uint8_t      fxanim_level;
+    uint16_t     fxanim_ms;
+    char         toast[30];
+    uint16_t     toast_ms;
 
-    uint8_t    last_step;
-    uint8_t    last_slot;
-    bool       last_playing;
+    /* Hardware Flash save request */
+    bool         flash_save_req;
+    uint16_t     save_led_ms;
+
+    bool         needs_redraw;
+    uint8_t      last_step;
+    bool         last_playing;
 } smx_ui_t;
 
 void    smx_ui_init(smx_ui_t *ui, uint16_t *fb);

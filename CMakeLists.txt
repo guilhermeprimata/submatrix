@@ -18,14 +18,12 @@ if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 set(SMX_CORE_SOURCES
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_wavetables.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_synth.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_seq.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_arp.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_303.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_acidgen.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_chop.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_fx.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_presets.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_storage.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_gfx_reason.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_gfx_acid.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_ui.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/core/smx_engine.c"
 )

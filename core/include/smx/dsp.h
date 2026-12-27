@@ -15,7 +15,7 @@ static inline float smx_clampf(float x, float lo, float hi) { return x < lo ? lo
 static inline float smx_absf(float x) { return x < 0.0f ? -x : x; }
 static inline int   smx_clampi(int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : x); }
 
-/* Pade tanh: exact +-1 at |x| >= 3, smooth, no libm */
+/* Pade tanh approximation */
 static inline float smx_tanh(float x)
 {
     if (x >= 3.0f) return 1.0f;
@@ -24,7 +24,22 @@ static inline float smx_tanh(float x)
     return x * (27.0f + x2) / (27.0f + 9.0f * x2);
 }
 
-/* 2^x, |x| < 100, polynomial on the fraction */
+static inline float smx_soft_clip(float x) { return smx_tanh(x); }
+
+/* PolyBLEP residual for band-limited sawtooth transitions */
+static inline float smx_polyblep(float t, float dt)
+{
+    if (t < dt) {
+        t /= dt;
+        return t + t - t * t - 1.0f;
+    } else if (t > 1.0f - dt) {
+        t = (t - 1.0f) / dt;
+        return t * t + t + t + 1.0f;
+    }
+    return 0.0f;
+}
+
+/* 2^x fast polynomial approximation */
 static inline float smx_exp2(float x)
 {
     if (x < -100.0f) return 0.0f;
@@ -41,7 +56,6 @@ static inline float smx_exp2(float x)
     return p * s.fl;
 }
 
-/* log2(x), x > 0 (4th-order mantissa polynomial, ~1e-4 error) */
 static inline float smx_log2(float x)
 {
     union { float f; uint32_t u; } v;
@@ -76,6 +90,17 @@ static inline void smx_svf_set_g(smx_svf_t *f, float g, float k)
     f->a2 = g * f->a1;
     f->a3 = g * f->a2;
 }
+static inline float smx_g_of(float fc, float inv_sr)
+{
+    float f = fc;
+    if (f < 10.0f) f = 10.0f;
+    if (f > 0.45f / inv_sr) f = 0.45f / inv_sr;
+    return tanf(SMX_PI * f * inv_sr);
+}
+static inline void smx_svf_set(smx_svf_t *f, float fc, float k, float sr)
+{
+    smx_svf_set_g(f, smx_g_of(fc, 1.0f / sr), k);
+}
 static inline void smx_svf_run(smx_svf_t *f, float x)
 {
     float v3 = x - f->ic2;
@@ -85,37 +110,27 @@ static inline void smx_svf_run(smx_svf_t *f, float x)
     f->ic2 = 2.0f * v2 - f->ic2;
     f->lp = v2; f->bp = v1; f->hp = x - f->k * v1 - v2;
 }
-
-/* g = tan(pi * fc / fs) */
-static inline float smx_g_of(float fc, float inv_sr)
+static inline void smx_svf_step(smx_svf_t *f, float x, float *lp, float *bp, float *hp)
 {
-    float f = fc;
-    if (f < 10.0f) f = 10.0f;
-    if (f > 0.45f / inv_sr) f = 0.45f / inv_sr;
-    return tanf(SMX_PI * f * inv_sr);
+    smx_svf_run(f, x);
+    if (lp) *lp = f->lp;
+    if (bp) *bp = f->bp;
+    if (hp) *hp = f->hp;
 }
 
-/* ---------- one pole ---------- */
 static inline float smx_onepole_a(float fc, float inv_sr) { return 1.0f - smx_exp2(-SMX_TWO_PI * fc * inv_sr * 1.44269504f); }
 
-/* ---------- wavetables ---------- */
-#define SMX_WT_LEN   256u
-#define SMX_WT_MIPS  4u
-
-void smx_wt_init(void);                                 /* idempotent */
-const int16_t *smx_wt_table(uint8_t wave, float freq_hz, float sr);
-extern const char *const smx_wave_names[SMX_NUM_WAVES];
-
-static inline float smx_wt_read(const int16_t *t, float phase)
+extern float smx_sin_tab[256];
+static inline float smx_sin_phase(float p)
 {
-    float idx = phase * 256.0f;
+    float idx = p * 256.0f;
     int32_t i0 = (int32_t)idx;
     float fr = idx - (float)i0;
     i0 &= 255;
-    float a = (float)t[i0], b = (float)t[(i0 + 1) & 255];
-    return (a + (b - a) * fr) * (1.0f / 32768.0f);
+    float a = smx_sin_tab[i0], b = smx_sin_tab[(i0 + 1) & 255];
+    return a + (b - a) * fr;
 }
 
-extern float smx_sin_tab[256];
+void smx_dsp_tables_init(void);
 
 #endif

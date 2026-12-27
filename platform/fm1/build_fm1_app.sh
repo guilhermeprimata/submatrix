@@ -27,7 +27,7 @@ for src in $(find "$ROOT/core" -name '*.c' | sort); do
     base="$(basename "$src" .c)"
     obj="$OUT/$base.o"
     case "$base" in
-        smx_dsp|smx_wavetables|smx_synth|smx_fx|smx_seq|smx_engine|smx_arp)
+        smx_303|smx_acidgen|smx_chop|smx_fx|smx_engine)
             $CC $CFLAGS_DSP $INC -c "$src" -o "$obj"
             ;;
         *)

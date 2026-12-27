@@ -59,6 +59,7 @@ typedef struct {
     uint32_t     gate_off_at;
     bool         fired;
     bool         gate_open;
+    uint8_t      cur_midi;              /* Currently active MIDI note (for central-octave key LEDs) */
     uint32_t     wraps;
 
     uint8_t      pending_op;

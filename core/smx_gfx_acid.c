@@ -198,23 +198,79 @@ void smx_gfx_acid_knob(smx_gfx_t *g, int cx, int cy, int r, uint8_t pct,
 }
 
 void smx_gfx_acid_blob(smx_gfx_t *g, int cx, int cy, int r, float cutoff, float reso,
-                       float accent_flash, float slide_amt, float dist_amt, uint32_t anim_ms)
+                       float accent_flash, float slide_amt, float dist_amt,
+                       uint8_t bpm, float complexity, float weight, uint32_t anim_ms)
 {
-    /* Accent bounces blob up; Distortion makes it jitter; Slide stretches horizontally! */
-    int bounce = (int)(accent_flash * 6.0f);
-    int jitter_x = (dist_amt > 0.35f) ? (((int)((anim_ms / 35u) & 3u) - 1) * (int)(dist_amt * 2.5f)) : 0;
-    int stretch_x = (int)(slide_amt * 6.0f);
-    int bx = cx + jitter_x;
-    int by = cy - bounce;
-    int rx = r + stretch_x;
-    int ry = r - stretch_x / 2 + bounce / 2;
-    if (ry < 12) ry = 12;
+    /* Musical dance clock scaled by BPM + Complexity + Bass Weight! */
+    float speed_mul = ((float)bpm * (1.0f / 120.0f)) * (0.85f + complexity * 1.15f + weight * 0.45f);
+    uint32_t ph64 = (uint32_t)((float)anim_ms * 0.055f * speed_mul);
 
-    uint16_t body_col = (accent_flash > 0.45f) ? AN_GRN : ((dist_amt > 0.6f) ? AN_ORG : AN_YEL);
+    /* Side-to-side groovy sway & funky bounce */
+    int sway_amp = 3 + (int)(complexity * 8.0f + weight * 4.0f);
+    int bob_amp  = 2 + (int)(complexity * 5.0f + weight * 4.0f);
+    int dance_x  = ((int)k_cx[ph64 & 63u] * sway_amp) / 127;
+    int dance_y  = ((int)k_cy[(ph64 * 2u) & 63u] * bob_amp) / 127;
+
+    int bounce = (int)(accent_flash * 7.0f) + (dance_y < 0 ? -dance_y : dance_y / 2);
+    int vib_mag = (dist_amt > 0.30f || weight > 0.72f) ? 2 : 0;
+    int jitter_x = vib_mag ? (((int)((anim_ms / 28u) & 3u) - 1) * vib_mag) : 0;
+    int stretch_x = (int)(slide_amt * 6.0f) + (int)(accent_flash * 3.0f);
+
+    int bx = cx + dance_x + jitter_x;
+    int by = cy - bounce + 2;
+    int rx = r + stretch_x;
+    int ry = r - (int)(slide_amt * 3.0f) + (bounce / 3);
+    if (ry < 14) ry = 14;
+
+    /* 1. Shockwave halo ring when Weight / Accent slams! */
+    if (accent_flash > 0.25f || weight > 0.65f) {
+        int ring_r = r + 10 + (int)((1.0f - accent_flash) * 10.0f) + ((ph64 & 7u));
+        smx_gfx_draw_circle(g, bx, by, ring_r, (ph64 & 2u) ? AN_MAG : AN_CYN);
+    }
+
+    /* 2. 12 Spinning & Pulsing Neon Sun Rays (speed scales with BPM & Complexity, flare with Weight!) */
+    static const uint16_t ray_cols[4] = { AN_YEL, AN_ORG, AN_GRN, AN_MAG };
+    uint32_t ray_rot = (uint32_t)((float)anim_ms * (0.018f + complexity * 0.045f + weight * 0.02f));
+    for (int i = 0; i < 12; ++i) {
+        uint32_t a_idx = (ray_rot + (uint32_t)i * 5u + (uint32_t)(i / 3)) & 63u;
+        int pulse = (int)(weight * 9.0f + accent_flash * 7.0f + complexity * 4.0f);
+        if ((i & 1) == 0) pulse += 4;
+        int r0 = r + 2;
+        int r1 = r + 7 + pulse;
+        int x0 = bx + ((int)k_cx[a_idx] * r0) / 127;
+        int y0 = by + ((int)k_cy[a_idx] * r0) / 127;
+        int x1 = bx + ((int)k_cx[a_idx] * r1) / 127;
+        int y1 = by + ((int)k_cy[a_idx] * r1) / 127;
+        uint16_t rc = ray_cols[(i + (int)(ph64 >> 2)) & 3];
+        smx_gfx_draw_line(g, x0, y0, x1, y1, rc);
+        smx_gfx_draw_line(g, x0 + 1, y0, x1 + 1, y1, rc);
+    }
+
+    /* 3. Dancing Acid Sun Arms / Hands & Feet! */
+    int arm_wave_l = ((int)k_cy[(ph64 * 2u) & 63u] * (6 + (int)(complexity * 10.0f))) / 127;
+    int arm_wave_r = ((int)k_cy[(ph64 * 2u + 32u) & 63u] * (6 + (int)(complexity * 10.0f))) / 127;
+    if (accent_flash > 0.35f) { arm_wave_l = -14; arm_wave_r = -14; } /* Both hands up on Accent! */
+    int lax = bx - rx - 8, lay = by - 2 + arm_wave_l;
+    int rax = bx + rx + 8, ray = by - 2 + arm_wave_r;
+    smx_gfx_draw_line(g, bx - rx + 2, by + 2, lax, lay, AN_YEL);
+    smx_gfx_draw_line(g, bx - rx + 2, by + 3, lax, lay + 1, AN_ORG);
+    smx_gfx_fill_circle(g, lax, lay, 3, AN_GRN);
+    smx_gfx_draw_line(g, bx + rx - 2, by + 2, rax, ray, AN_YEL);
+    smx_gfx_draw_line(g, bx + rx - 2, by + 3, rax, ray + 1, AN_ORG);
+    smx_gfx_fill_circle(g, rax, ray, 3, AN_MAG);
+
+    /* Little dancing feet */
+    int fl_y = by + ry + 3 + ((dance_x > 0) ? -3 : 2);
+    int fr_y = by + ry + 3 + ((dance_x > 0) ? 2 : -3);
+    smx_gfx_draw_line(g, bx - rx / 3, by + ry - 1, bx - rx / 3 - 4, fl_y, AN_ORG);
+    smx_gfx_fill_rect(g, (uint16_t)(bx - rx / 3 - 8), (uint16_t)fl_y, 7u, 3u, AN_CYN);
+    smx_gfx_draw_line(g, bx + rx / 3, by + ry - 1, bx + rx / 3 + 4, fr_y, AN_ORG);
+    smx_gfx_fill_rect(g, (uint16_t)(bx + rx / 3 + 2), (uint16_t)fr_y, 7u, 3u, AN_CYN);
+
+    uint16_t body_col = (accent_flash > 0.45f) ? AN_GRN : ((dist_amt > 0.65f) ? AN_ORG : AN_YEL);
     uint16_t glow_col = (accent_flash > 0.45f) ? AN_CYN : AN_MAG;
 
-    /* Outer glow halo + ellipse body */
-    int rmax = (rx > ry) ? rx : ry;
+    /* 4. Glowing Solar Body (squash & stretch ellipse) */
     for (int dy = -ry - 2; dy <= ry + 2; ++dy) {
         for (int dx = -rx - 2; dx <= rx + 2; ++dx) {
             int nx = (dx * 64) / (rx ? rx : 1);
@@ -222,40 +278,56 @@ void smx_gfx_acid_blob(smx_gfx_t *g, int cx, int cy, int r, float cutoff, float 
             int d2 = nx * nx + ny * ny;
             if (d2 <= 4096) {
                 uint16_t c = (d2 > 3400) ? AN_BG : ((dx + dy < -rx / 2) ? AN_WHT : body_col);
-                if (d2 > 3500 && accent_flash > 0.2f) c = glow_col;
+                if (d2 > 3500 && (accent_flash > 0.2f || weight > 0.65f)) c = glow_col;
                 smx_gfx_put_pixel(g, bx + dx, by + dy, c);
             }
         }
     }
-    (void)rmax;
 
-    /* Eyes: X/spiral spinning eyes when Resonance > 0.65, winking on Accent, wide normal otherwise */
+    /* 5. Wild Facial Expressions driven by Reso, Cutoff, Weight & Complexity! */
     int eye_y = by - ry / 4;
     int eye_dx = rx / 3;
-    bool wink = (accent_flash > 0.55f);
-    uint32_t spin = (anim_ms / 50u) & 3u;
-    for (int side = -1; side <= 1; side += 2) {
-        int ex = bx + side * eye_dx;
-        if (wink && side > 0) {
-            smx_gfx_fill_rect(g, (uint16_t)(ex - 5), (uint16_t)(eye_y - 1), 10u, 3u, AN_BG);
-        } else {
-            smx_gfx_fill_circle(g, ex, eye_y, 5, AN_BG);
-            if (reso > 0.65f) {
-                /* Acid spiral / spinning pupil */
-                static const int8_t spx[4] = { 2, 0, -2, 0 };
-                static const int8_t spy[4] = { 0, 2, 0, -2 };
-                smx_gfx_fill_circle(g, ex + spx[(spin + (side > 0 ? 2u : 0u)) & 3u],
-                                    eye_y + spy[(spin + (side > 0 ? 2u : 0u)) & 3u], 2, AN_MAG);
+    bool shades = (weight > 0.72f && complexity > 0.58f && ((ph64 >> 3) & 1u));
+    if (shades) {
+        /* Crazy Rave Acid Sunglasses! */
+        smx_gfx_fill_rect(g, (uint16_t)(bx - rx + 4), (uint16_t)(eye_y - 4), (uint16_t)(rx - 5), 9u, AN_BG);
+        smx_gfx_fill_rect(g, (uint16_t)(bx + 2),      (uint16_t)(eye_y - 4), (uint16_t)(rx - 5), 9u, AN_BG);
+        smx_gfx_fill_rect(g, (uint16_t)(bx - 3),      (uint16_t)(eye_y - 2), 6u, 2u, AN_CYN);
+        smx_gfx_fill_rect(g, (uint16_t)(bx - rx + 6), (uint16_t)(eye_y - 2), 6u, 2u, AN_WHT);
+        smx_gfx_fill_rect(g, (uint16_t)(bx + 4),      (uint16_t)(eye_y - 2), 6u, 2u, AN_MAG);
+    } else {
+        bool wink = (accent_flash > 0.60f);
+        uint32_t spin = (uint32_t)((float)anim_ms * (0.02f + reso * 0.05f + complexity * 0.03f));
+        for (int side = -1; side <= 1; side += 2) {
+            int ex = bx + side * eye_dx;
+            /* Mischievous angled eyebrows when hyped */
+            if (weight > 0.4f || complexity > 0.4f) {
+                int eb_in = eye_y - 6 + (int)(weight * 2.0f);
+                int eb_out = eye_y - 9;
+                smx_gfx_draw_line(g, ex - side * 4, eb_in, ex + side * 4, eb_out, AN_BG);
+                smx_gfx_draw_line(g, ex - side * 4, eb_in + 1, ex + side * 4, eb_out + 1, AN_BG);
+            }
+            if (wink && side > 0) {
+                smx_gfx_draw_line(g, ex - 5, eye_y - 2, ex + 4, eye_y, AN_BG);
+                smx_gfx_draw_line(g, ex - 5, eye_y + 2, ex + 4, eye_y, AN_BG);
             } else {
-                smx_gfx_fill_circle(g, ex, eye_y, 2, AN_CYN);
+                smx_gfx_fill_circle(g, ex, eye_y, 5, AN_BG);
+                if (reso > 0.55f || complexity > 0.65f) {
+                    static const int8_t spx[4] = { 2, 0, -2, 0 };
+                    static const int8_t spy[4] = { 0, 2, 0, -2 };
+                    uint32_t idx = (spin + (side > 0 ? 2u : 0u)) & 3u;
+                    smx_gfx_fill_circle(g, ex + spx[idx], eye_y + spy[idx], 2, (side < 0) ? AN_MAG : AN_CYN);
+                } else {
+                    smx_gfx_fill_circle(g, ex + ((dance_x > 0) ? 1 : -1), eye_y, 2, AN_CYN);
+                }
             }
         }
     }
 
-    /* Mouth opens wide with Filter Cutoff + tongue out on high accent! */
+    /* Mouth opens wide with Filter Cutoff + wild tongue & sparks when heavy/accented! */
     int my = by + ry / 5;
-    int mw = rx / 2 + 2;
-    int mh = 3 + (int)(cutoff * (float)(ry / 2));
+    int mw = rx / 2 + 3 + (int)(complexity * 3.0f);
+    int mh = 4 + (int)(cutoff * (float)(ry / 2)) + (int)(accent_flash * 4.0f);
     int mw2 = (mw > 0) ? (mw * mw) : 1;
     for (int x = -mw; x <= mw; ++x) {
         int curve = (mh * (mw2 - x * x)) / mw2;
@@ -263,14 +335,25 @@ void smx_gfx_acid_blob(smx_gfx_t *g, int cx, int cy, int r, float cutoff, float 
             smx_gfx_put_pixel(g, bx + x, my + y, AN_BG);
         }
     }
+    /* Upper acid teeth when Distortion or high weight */
+    if (dist_amt > 0.35f || weight > 0.6f) {
+        for (int tx = -mw + 3; tx <= mw - 4; tx += 5) {
+            smx_gfx_fill_rect(g, (uint16_t)(bx + tx), (uint16_t)my, 3u, 2u, AN_WHT);
+        }
+    }
     if (mh >= 7) {
-        smx_gfx_fill_rect(g, (uint16_t)(bx - mw / 3), (uint16_t)(my + mh / 2), (uint16_t)((mw * 2) / 3), (uint16_t)(mh / 2), AN_MAG);
+        int tx = bx - mw / 3 + ((dance_x) / 2);
+        smx_gfx_fill_rect(g, (uint16_t)tx, (uint16_t)(my + mh / 2), (uint16_t)((mw * 2) / 3), (uint16_t)(mh / 2 + 1), AN_MAG);
     }
 
-    /* Sweat drop when Distortion is cranked! */
-    if (dist_amt > 0.50f) {
-        int swy = by - ry + 4 + (int)((anim_ms / 80u) % 6u);
-        smx_gfx_fill_rect(g, (uint16_t)(bx + rx - 4), (uint16_t)swy, 3u, 5u, AN_CYN);
+    /* Electric Acid Sparks flying off when wild / complex / heavy! */
+    if (weight > 0.55f || complexity > 0.60f || accent_flash > 0.2f) {
+        for (int sp = 0; sp < 4; ++sp) {
+            uint32_t si = (ph64 * 2u + (uint32_t)sp * 16u) & 63u;
+            int sx = bx + ((int)k_cx[si] * (rx + 18)) / 127;
+            int sy = by + ((int)k_cy[si] * (ry + 16)) / 127;
+            smx_gfx_fill_rect(g, (uint16_t)(sx > 2 ? sx : 2), (uint16_t)(sy > 20 ? sy : 20), 3u, 3u, (sp & 1) ? AN_CYN : AN_MAG);
+        }
     }
 }
 

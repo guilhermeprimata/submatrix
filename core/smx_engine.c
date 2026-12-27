@@ -156,6 +156,7 @@ static void fire_step(smx_engine_t *eng)
     }
 
     uint8_t midi = smx_step_to_midi(&eng->live, st);
+    eng->cur_midi = midi;
     bool acc = (st->r_flags & SMX_RF_ACCENT) != 0u;
     uint8_t prev = (uint8_t)((eng->step + len - 1u) % len);
     bool prev_slid = (eng->live.steps[prev].r_flags & SMX_RF_ON) && (eng->live.steps[prev].m_flags & SMX_MF_SLIDE);

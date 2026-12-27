@@ -79,7 +79,8 @@ void smx_gfx_draw_text(smx_gfx_t *g, uint16_t x, uint16_t y, const char *s,
 void smx_gfx_acid_knob(smx_gfx_t *g, int cx, int cy, int r, uint8_t pct,
                        uint16_t col, const char *label, const char *val);
 void smx_gfx_acid_blob(smx_gfx_t *g, int cx, int cy, int r, float cutoff, float reso,
-                       float accent_flash, float slide_amt, float dist_amt, uint32_t anim_ms);
+                       float accent_flash, float slide_amt, float dist_amt,
+                       uint8_t bpm, float complexity, float weight, uint32_t anim_ms);
 void smx_gfx_acid_cassette(smx_gfx_t *g, uint16_t x, uint16_t y, uint16_t w, uint16_t h,
                            const char *label, bool used, bool selected, bool cur_active, uint16_t col);
 void smx_gfx_acid_help_board(smx_gfx_t *g, uint32_t anim_ms);

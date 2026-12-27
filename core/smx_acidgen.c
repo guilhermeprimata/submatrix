@@ -245,41 +245,41 @@ void smx_gen_randomize_params(smx_track_t *t, uint32_t *rng)
 {
     if (!t || !rng) return;
     /* Randomize production parameters inside musical acid ranges (BPM 118..140!) */
-    t->p[AP_BPM]        = (int8_t)(118 + (int)smx_rng_range(rng, 23u));
-    t->p[AP_SWING]      = (int8_t)(50 + (int)smx_rng_range(rng, 16u));
+    t->p[AP_BPM]        = (int16_t)(118 + (int)smx_rng_range(rng, 23u));
+    t->p[AP_SWING]      = (int16_t)(50 + (int)smx_rng_range(rng, 16u));
     /* Length bias towards 16/32 steps */
     uint32_t lr = smx_rng_range(rng, 100u);
     t->p[AP_LENGTH]     = (lr < 12u) ? 0 : ((lr < 68u) ? 1 : ((lr < 90u) ? 2 : 3));
-    t->p[AP_COMPLEXITY] = (int8_t)(15 + (int)smx_rng_range(rng, 75u));
+    t->p[AP_COMPLEXITY] = (int16_t)(15 + (int)smx_rng_range(rng, 75u));
 
-    t->p[AP_ENV_A]      = (int8_t)smx_rng_range(rng, 10u);
-    t->p[AP_ENV_D]      = (int8_t)(42 + (int)smx_rng_range(rng, 45u));
-    t->p[AP_ENV_S]      = (int8_t)(42 + (int)smx_rng_range(rng, 52u));
-    t->p[AP_ENV_R]      = (int8_t)(12 + (int)smx_rng_range(rng, 30u));
+    t->p[AP_ENV_A]      = (int16_t)smx_rng_range(rng, 10u);
+    t->p[AP_ENV_D]      = (int16_t)(42 + (int)smx_rng_range(rng, 45u));
+    t->p[AP_ENV_S]      = (int16_t)(42 + (int)smx_rng_range(rng, 52u));
+    t->p[AP_ENV_R]      = (int16_t)(12 + (int)smx_rng_range(rng, 30u));
 
-    t->p[AP_WAVE]       = (smx_rng_range(rng, 2u) == 0u) ? (int8_t)smx_rng_range(rng, 25u)
-                                                         : (int8_t)(75 + (int)smx_rng_range(rng, 26u));
-    t->p[AP_CONTOUR]    = (int8_t)(25 + (int)smx_rng_range(rng, 55u));
-    t->p[AP_WARM]       = (int8_t)(42 + (int)smx_rng_range(rng, 45u));
-    t->p[AP_SATUR]      = (int8_t)(15 + (int)smx_rng_range(rng, 55u));
+    t->p[AP_WAVE]       = (smx_rng_range(rng, 2u) == 0u) ? (int16_t)smx_rng_range(rng, 25u)
+                                                         : (int16_t)(75 + (int)smx_rng_range(rng, 26u));
+    t->p[AP_CONTOUR]    = (int16_t)(25 + (int)smx_rng_range(rng, 55u));
+    t->p[AP_WARM]       = (int16_t)(42 + (int)smx_rng_range(rng, 45u));
+    t->p[AP_SATUR]      = (int16_t)(15 + (int)smx_rng_range(rng, 55u));
 
-    t->p[AP_DENSITY]    = (int8_t)(52 + (int)smx_rng_range(rng, 44u));
-    t->p[AP_RANGE]      = (int8_t)(1 + (int)smx_rng_range(rng, 3u));
-    t->p[AP_SLIDE]      = (int8_t)(18 + (int)smx_rng_range(rng, 50u));
-    t->p[AP_CHAOS]      = (int8_t)smx_rng_range(rng, 55u);
+    t->p[AP_DENSITY]    = (int16_t)(52 + (int)smx_rng_range(rng, 44u));
+    t->p[AP_RANGE]      = (int16_t)(1 + (int)smx_rng_range(rng, 3u));
+    t->p[AP_SLIDE]      = (int16_t)(18 + (int)smx_rng_range(rng, 50u));
+    t->p[AP_CHAOS]      = (int16_t)smx_rng_range(rng, 55u);
 
-    t->p[AP_COMP]       = (int8_t)(18 + (int)smx_rng_range(rng, 45u));
-    t->p[AP_DIST]       = (int8_t)smx_rng_range(rng, 65u);
-    t->p[AP_REVERB]     = (int8_t)smx_rng_range(rng, 35u);
-    t->p[AP_DELAY]      = (int8_t)smx_rng_range(rng, 45u);
+    t->p[AP_COMP]       = (int16_t)(18 + (int)smx_rng_range(rng, 45u));
+    t->p[AP_DIST]       = (int16_t)smx_rng_range(rng, 65u);
+    t->p[AP_REVERB]     = (int16_t)smx_rng_range(rng, 35u);
+    t->p[AP_DELAY]      = (int16_t)smx_rng_range(rng, 45u);
 
     /* Classic TB-303 squelchy sweet-spot ranges */
-    t->p[AP_CUTOFF]     = (int8_t)(26 + (int)smx_rng_range(rng, 40u));
-    t->p[AP_RESO]       = (int8_t)(50 + (int)smx_rng_range(rng, 42u));
-    t->p[AP_ENVMOD]     = (int8_t)(40 + (int)smx_rng_range(rng, 55u));
-    t->p[AP_DECAY]      = (int8_t)(20 + (int)smx_rng_range(rng, 58u));
+    t->p[AP_CUTOFF]     = (int16_t)(26 + (int)smx_rng_range(rng, 40u));
+    t->p[AP_RESO]       = (int16_t)(50 + (int)smx_rng_range(rng, 42u));
+    t->p[AP_ENVMOD]     = (int16_t)(40 + (int)smx_rng_range(rng, 55u));
+    t->p[AP_DECAY]      = (int16_t)(20 + (int)smx_rng_range(rng, 58u));
     t->p[AP_TUNE]       = 0;
-    t->p[AP_ACCENT]     = (int8_t)(55 + (int)smx_rng_range(rng, 40u));
+    t->p[AP_ACCENT]     = (int16_t)(55 + (int)smx_rng_range(rng, 40u));
 }
 
 void smx_gen_full(smx_track_t *t, uint32_t *rng)

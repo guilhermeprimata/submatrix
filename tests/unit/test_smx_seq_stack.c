@@ -98,29 +98,52 @@ static void test_control_map_undo_and_flash(void)
     smx_ui_init(&ui, smx_hal_display_framebuffer());
     ui.screen = SMX_SCR_PARAMS;
 
-    /* Stopped: SELECT swaps pages, K1..K4 edit page params */
+    /* Stopped: SELECT swaps pages, K1..K4 edit page params — test BPM crossing 127->128->200! */
     assert(ui.param_page == PG_GLOBAL);
-    int8_t bpm0 = eng.live.p[AP_BPM];
-    smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 1);
-    assert(eng.live.p[AP_BPM] > bpm0);
+    eng.live.p[AP_BPM] = 126;
+    for (int i = 1; i <= 6; ++i) {
+        smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 1);
+        assert(eng.live.p[AP_BPM] == 126 + i);
+    }
+    assert(eng.live.p[AP_BPM] == 132);
+    eng.live.p[AP_BPM] = 198;
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 5);
+    assert(eng.live.p[AP_BPM] == 200);
+    eng.live.p[AP_BPM] = 132;
     smx_ui_on_encoder(&ui, &eng, SMX_ENC_SELECT, 1);
     assert(ui.param_page == PG_ENVELOPE);
 
-    /* OCT+ starts PLAY and switches K1..K4 to TB-303 Cut/Res/Env/Dec! */
+    /* OCT+ starts PLAY and switches K1..K4 to TB-303 Cut/Res/Env/Dec on Sun screen! */
     smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_PLUS, true);
     smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_PLUS, false);
     smx_engine_process(&eng, out, 256u);
     assert(eng.playing && ui.screen == SMX_SCR_PLAY);
 
-    int8_t cut0 = eng.live.p[AP_CUTOFF];
-    int8_t tun0 = eng.live.p[AP_TUNE];
-    int8_t acc0 = eng.live.p[AP_ACCENT];
+    /* Central octave LED check: cur_midi=33 (A1) -> central key 7+9 = 16 (A4)! */
+    eng.gate_open = true;
+    eng.cur_midi = 33u;
+    eng.live.p[AP_TUNE] = 0;
+    assert(smx_ui_key_led(&ui, &eng, 16u) == 3u);
+    assert(smx_ui_key_led(&ui, &eng, 15u) == 0u);
+
+    int16_t cut0 = eng.live.p[AP_CUTOFF];
+    int16_t tun0 = eng.live.p[AP_TUNE];
+    int16_t acc0 = eng.live.p[AP_ACCENT];
     smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 2);
     smx_ui_on_encoder(&ui, &eng, SMX_ENC_PRESETS, 1);
     smx_ui_on_encoder(&ui, &eng, SMX_ENC_ALGORITHM, 1);
     assert(eng.live.p[AP_CUTOFF] > cut0);
     assert(eng.live.p[AP_TUNE]   > tun0);
     assert(eng.live.p[AP_ACCENT] > acc0);
+
+    /* During PLAY, turning SELECT opens parameter edit pages AND K1..K4 edit them live! */
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_SELECT, 1);
+    assert(ui.screen == SMX_SCR_PARAMS && ui.param_page == PG_GLOBAL);
+    int16_t bpm_play = eng.live.p[AP_BPM];
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_K1, 1);
+    assert(eng.live.p[AP_BPM] == bpm_play + 1);
+    smx_ui_on_encoder(&ui, &eng, SMX_ENC_SELECT, -1);
+    assert(ui.screen == SMX_SCR_PLAY);
 
     /* OCT- stops PLAY */
     smx_ui_on_button(&ui, &eng, SMX_BTN_OCT_MINUS, true);

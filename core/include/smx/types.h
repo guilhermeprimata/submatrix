@@ -6,8 +6,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define SMX_MAGIC          0x34584D53u /* 'SMX4' (v2.0.0 Acid Generator storage format) */
-#define SMX_FORMAT_VERSION 4u
+#define SMX_MAGIC          0x35584D53u /* 'SMX5' (v2.1.0 int16 params & editing during play) */
+#define SMX_FORMAT_VERSION 5u
 #define SMX_MAX_BLOCK      256u
 #define SMX_CTRL_BLOCK     8u
 
@@ -91,9 +91,9 @@ typedef struct {
     uint8_t    root;          /* MIDI root E1..D2 (28..38) */
     uint8_t    scale;         /* smx_scale_t */
     uint8_t    reserved;
-    int8_t     p[AP_COUNT];   /* All 26 parameters stored per track! */
+    int16_t    p[AP_COUNT];   /* All 26 parameters stored per track (supports BPM 60..200!) */
     smx_step_t steps[SMX_STEPS];
-} smx_track_t; /* 4 + 26 + 320 = 350 bytes */
+} smx_track_t; /* 4 + 52 + 320 = 376 bytes */
 
 typedef struct {
     uint32_t    magic;
@@ -101,14 +101,14 @@ typedef struct {
     uint8_t     speaker_mode; /* 0 = FM1 SPK (internal speaker psychoacoustic boost), 1 = LINE/PHONES */
     uint8_t     midi_ch;      /* 0..15 */
     uint8_t     reserved;
-    smx_track_t slots[SMX_SLOTS]; /* 32 savable Acid Tracks = 11,200 bytes! */
-} smx_save_t; /* ~11,208 bytes -> fits cleanly inside 16 KiB A/B Flash slots! */
+    smx_track_t slots[SMX_SLOTS]; /* 32 savable Acid Tracks = 12,032 bytes! */
+} smx_save_t; /* 12,040 bytes -> fits cleanly inside 16 KiB A/B Flash slots! */
 
 typedef struct {
     const char *name;
-    int8_t      min;
-    int8_t      max;
-    int8_t      def;
+    int16_t     min;
+    int16_t     max;
+    int16_t     def;
 } smx_param_info_t;
 
 extern const smx_param_info_t smx_param_info[AP_COUNT];

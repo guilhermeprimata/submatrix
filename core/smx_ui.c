@@ -65,9 +65,9 @@ static void adj_param(smx_engine_t *eng, smx_acid_param_t p, int16_t d)
 {
     int lo = smx_param_info[p].min, hi = smx_param_info[p].max;
     int span = hi - lo;
-    int step = (span >= 80) ? 3 : ((span >= 20) ? 2 : 1);
+    int step = (p == AP_BPM || span <= 30) ? 1 : 2;
     int nv = smx_clampi((int)eng->live.p[p] + (int)d * step, lo, hi);
-    eng->live.p[p] = (int8_t)nv;
+    eng->live.p[p] = (int16_t)nv;
     eng->dirty_gen++;
 }
 
@@ -255,7 +255,7 @@ void smx_ui_on_button(smx_ui_t *ui, smx_engine_t *eng, uint16_t btn_id, bool pre
             }
         }
 
-        /* OCT+ = PLAY, OCT- = STOP immediately on press */
+        /* OCT+ = PLAY (or return to PLAY Sun screen if already playing on Params), OCT- = STOP immediately on press */
         if (btn_id == SMX_BTN_OCT_PLUS) {
             (void)smx_engine_post_play(eng, true);
             if (ui->screen != SMX_SCR_HELP && ui->screen != SMX_SCR_SLOTS) ui->screen = SMX_SCR_PLAY;
@@ -378,11 +378,21 @@ void smx_ui_on_encoder(smx_ui_t *ui, smx_engine_t *eng, uint16_t enc_id, int16_t
         } else if (ui->screen == SMX_SCR_HELP) {
             int step = delta % 3;
             ui->help_page = (uint8_t)((ui->help_page + 3 + step) % 3);
+        } else if (eng->playing) {
+            /* While playing, SELECT cycles seamlessly: PLAY <-> GLOBAL <-> ENV <-> ASPECT <-> PATTERN <-> AUDIO */
+            int total = (int)PG_COUNT + 1;
+            int idx = (ui->screen == SMX_SCR_PLAY) ? 0 : (1 + (int)(ui->param_page % PG_COUNT));
+            int nxt = (idx + total + (delta % total)) % total;
+            if (nxt == 0) {
+                ui->screen = SMX_SCR_PLAY;
+            } else {
+                ui->param_page = (smx_param_page_t)(nxt - 1);
+                ui->screen = SMX_SCR_PARAMS;
+            }
         } else {
             int step = delta % (int)PG_COUNT;
             ui->param_page = (smx_param_page_t)((ui->param_page + PG_COUNT + step) % PG_COUNT);
-            /* Always flash the chosen parameter page cleanly */
-            if (ui->screen == SMX_SCR_PLAY && !eng->playing) ui->screen = SMX_SCR_PARAMS;
+            ui->screen = SMX_SCR_PARAMS;
         }
         ui->needs_redraw = true;
         return;
@@ -402,13 +412,15 @@ void smx_ui_on_encoder(smx_ui_t *ui, smx_engine_t *eng, uint16_t enc_id, int16_t
 
     /* K1..K4 */
     if (enc_id < 4u) {
-        bool page_mode = (!eng->playing) || ui->btn_down[SMX_BTN_EDIT] || (ui->screen == SMX_SCR_PARAMS && !eng->playing);
+        /* When stopped OR when viewing a Parameter Edit screen (even during Play!), K1..K4 edit page params!
+         * When on PLAY Sun screen without EDIT held, K1..K4 control the TB-303 filter knobs! */
+        bool on_param_scr = (ui->screen == SMX_SCR_PARAMS || ui->screen == SMX_SCR_SLOTS || ui->screen == SMX_SCR_HELP);
+        bool page_mode = on_param_scr ? !ui->btn_down[SMX_BTN_EDIT] : ui->btn_down[SMX_BTN_EDIT];
         if (page_mode) {
             smx_acid_param_t p = k_page_map[ui->param_page % PG_COUNT][enc_id];
             adj_param(eng, p, delta);
             if (p == AP_BPM) smx_engine_sync_hardware(eng);
         } else {
-            /* During PLAY: K1=CUTOFF, K2=RESO, K3=ENVMOD, K4=DECAY */
             static const smx_acid_param_t play_map[4] = { AP_CUTOFF, AP_RESO, AP_ENVMOD, AP_DECAY };
             adj_param(eng, play_map[enc_id], delta);
         }
@@ -529,7 +541,7 @@ static void render_splash(smx_ui_t *ui)
         smx_gfx_fill_rect(g, (uint16_t)px, (uint16_t)py, 4u, 4u, ccols[i & 3]);
     }
 
-    smx_gfx_acid_blob(g, 120, drop_y, 38, 0.85f, 0.80f, 0.9f, 0.0f, 0.0f, t);
+    smx_gfx_acid_blob(g, 120, drop_y, 34, 0.85f, 0.80f, 0.8f, 0.0f, 0.0f, 132u, 0.65f, 0.70f, t);
 
     /* Neon Title Reveal */
     smx_gfx_draw_text(g, 42u, 154u, "SUBMATRIX", AN_YEL, AN_TRANSP, 3u);
@@ -580,11 +592,14 @@ static void render_play(smx_ui_t *ui, const smx_engine_t *eng)
         smx_gfx_fill_circle(g, lx, ly, cur ? 6 : 4, lc);
     }
 
-    float dist_n = (float)eng->live.p[AP_DIST] * 0.01f;
-    smx_gfx_acid_blob(g, 120, 114, 34,
+    float dist_n  = (float)eng->live.p[AP_DIST] * 0.01f;
+    float cmplx_n = (float)eng->live.p[AP_COMPLEXITY] * 0.01f;
+    float weight_n = smx_clampf(eng->voice.peak * 0.65f + (float)eng->live.p[AP_WARM] * 0.0025f + dist_n * 0.25f, 0.0f, 1.0f);
+    uint8_t bpm = (uint8_t)smx_clampi(eng->live.p[AP_BPM], 60, 200);
+    smx_gfx_acid_blob(g, 120, 114, 30,
                       eng->voice.ui_cutoff_norm, eng->voice.ui_reso_norm,
                       eng->voice.ui_accent_flash, eng->voice.ui_slide_amt,
-                      dist_n, ui->anim_ms);
+                      dist_n, bpm, cmplx_n, weight_n, ui->anim_ms);
 
     /* Colorful Live Squelch Oscilloscope (y=178..214) */
     smx_gfx_fill_rect(g, 6u, 178u, 228u, 36u, AN_PANEL);
@@ -611,7 +626,7 @@ static void render_params(smx_ui_t *ui, const smx_engine_t *eng)
     smx_gfx_fill_rect(g, 0u, 0u, SMX_UI_W, SMX_UI_H, AN_BG);
     uint8_t pg = ui->param_page % PG_COUNT;
     uint16_t col = k_page_cols[pg];
-    draw_header(g, eng, "SUBMATRIX ACID", col);
+    draw_header(g, eng, eng->playing ? "EDIT (LIVE)" : "SUBMATRIX ACID", col);
 
     /* 5 Color Neon Page Tabs */
     for (uint8_t i = 0u; i < PG_COUNT; ++i) {
@@ -631,14 +646,16 @@ static void render_params(smx_ui_t *ui, const smx_engine_t *eng)
              k_page_names[pg], (int)eng->live.p[AP_TUNE], (int)eng->live.p[AP_ACCENT]);
     smx_gfx_draw_text(g, 12u, 47u, banner, col, AN_TRANSP, 1u);
 
-    /* Compact pattern preview dots along bottom of mini strip */
+    /* Compact pattern preview dots along bottom of mini strip (highlights playing step live!) */
     uint8_t len = smx_track_length_steps(&eng->live);
     for (uint8_t s = 0u; s < 32u && s < len; ++s) {
         const smx_step_t *st = &eng->live.steps[s];
         uint16_t dx = (uint16_t)(12u + s * 6u);
-        uint16_t dc = !(st->r_flags & SMX_RF_ON) ? AN_GRID
+        bool is_play = eng->playing && ((eng->step % 32u) == s);
+        uint16_t dc = is_play ? AN_WHT
+                    : (!(st->r_flags & SMX_RF_ON) ? AN_GRID
                     : ((st->r_flags & SMX_RF_ACCENT) ? AN_MAG
-                    : ((st->m_flags & SMX_MF_SLIDE) ? AN_CYN : AN_GRN));
+                    : ((st->m_flags & SMX_MF_SLIDE) ? AN_CYN : AN_GRN)));
         smx_gfx_fill_rect(g, dx, 60u, 4u, 6u, dc);
     }
 
@@ -720,10 +737,10 @@ static void render_help(smx_ui_t *ui, const smx_engine_t *eng)
         smx_gfx_draw_text(g, 12u, 178u, "MUTATE RHYTHM (WEAK -> STRONG):", AN_CYN, AN_TRANSP, 1u);
         smx_gfx_draw_text(g, 12u, 190u, " HOME(1) SAVE(2) ARP(3) SEQ(4)", AN_WHT, AN_TRANSP, 1u);
     } else {
-        smx_gfx_draw_text(g, 12u, 152u, "PLAY K1..K4: CUT/RES/ENV/DECAY", AN_YEL, AN_TRANSP, 1u);
-        smx_gfx_draw_text(g, 12u, 166u, "PRS:TUNING ALG:ACCENT SEL:PAGE", AN_CYN, AN_TRANSP, 1u);
-        smx_gfx_draw_text(g, 12u, 180u, "HOLD SAVE:SLOTS  HOLD PLAY:SPK", AN_ORG, AN_TRANSP, 1u);
-        smx_gfx_draw_text(g, 12u, 194u, "HOLD EDIT+K1..4:EDIT WHILE PLAY", AN_GRN, AN_TRANSP, 1u);
+        smx_gfx_draw_text(g, 12u, 152u, "SUN SCREEN K1..4: CUT/RES/EV/DC", AN_YEL, AN_TRANSP, 1u);
+        smx_gfx_draw_text(g, 12u, 166u, "SELECT: CYCLE SUN <-> 5 PAGES!", AN_CYN, AN_TRANSP, 1u);
+        smx_gfx_draw_text(g, 12u, 180u, "PRS:TUNING ALG:ACCENT SAVE:SLOT", AN_ORG, AN_TRANSP, 1u);
+        smx_gfx_draw_text(g, 12u, 194u, "KEYS: CHOP FX + NOTE DISPLAY!", AN_GRN, AN_TRANSP, 1u);
     }
     smx_gfx_draw_text(g, 12u, 206u, "SELECT:NEXT PAGE   EDIT:EXIT", AN_DIM, AN_TRANSP, 1u);
     draw_footer_or_toast(ui, eng);
@@ -743,7 +760,7 @@ static void render_screensaver(smx_ui_t *ui)
     }
     int fx = 120 + (int)(smx_sin_phase((float)(ui->anim_ms % 3200u) / 3200.0f) * 56.0f);
     int fy = 78  + (int)(smx_sin_phase((float)(ui->anim_ms % 1900u) / 1900.0f) * 18.0f);
-    smx_gfx_acid_blob(g, fx, fy, 30, 0.55f, 0.72f, 0.0f, 0.0f, 0.0f, ui->anim_ms);
+    smx_gfx_acid_blob(g, fx, fy, 26, 0.55f, 0.72f, 0.2f, 0.0f, 0.0f, 128u, 0.6f, 0.5f, ui->anim_ms);
     smx_gfx_draw_text(g, 66u, 218u, "SUBMATRIX 303", AN_YEL, AN_BG, 1u);
 }
 
@@ -800,15 +817,14 @@ uint8_t smx_ui_btn_led(const smx_ui_t *ui, const smx_engine_t *eng, uint16_t btn
 uint8_t smx_ui_key_led(const smx_ui_t *ui, const smx_engine_t *eng, uint16_t key_id)
 {
     if (!ui || !eng || key_id >= 27u) return 0u;
+    /* Physically held CHOP key always shines bright */
     if (eng->key_mask & (1u << key_id)) return 3u;
-    if (eng->playing && key_id < 16u) {
-        uint8_t cur = (uint8_t)(eng->step % 16u);
-        if (cur == key_id) return 3u;
-        if (eng->live.steps[cur].r_flags & SMX_RF_ON) {
-            uint8_t len = smx_track_length_steps(&eng->live);
-            uint8_t idx = (uint8_t)((eng->step / 16u) * 16u + key_id);
-            if (idx < len && (eng->live.steps[idx].r_flags & SMX_RF_ON)) return 1u;
-        }
+    /* When playing, light the currently sounding pattern note folded into the central octave (keys 7..18 = C..B) */
+    if (eng->playing && eng->gate_open && eng->cur_midi > 0u) {
+        int note = (int)eng->cur_midi + (int)eng->live.p[AP_TUNE];
+        int pc = ((note % 12) + 12) % 12;
+        uint16_t center_key = (uint16_t)(7 + pc); /* 7..18 = central C..B octave on FM-1 */
+        if (key_id == center_key) return 3u;
     }
     return 0u;
 }

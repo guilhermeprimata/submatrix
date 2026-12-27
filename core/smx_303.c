@@ -122,7 +122,7 @@ void smx_303_all_off(smx_303_t *v)
 
 static void ctrl_update(smx_303_t *v, const smx_track_t *trk, float *out_amp, float *out_inc, float *out_sat, float *out_warm, float *out_cont)
 {
-    const int8_t *p = trk->p;
+    const int16_t *p = trk->p;
     const float sr = v->sr;
 
     /* Smooth knob targets (time constant ~12 ms -> zero zipper noise) */

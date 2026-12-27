@@ -47,7 +47,7 @@ Engineered specifically so deep sub-basslines stay **fat, punchy, and clearly au
 | `SEQ` | Matrix Pattern Sequencer (`Tap`: subpage, `Hold`: **Pattern Stack**) |
 | `ARP` | Enable / open RPG-8 Arpeggiator (`Hold`: toggle Latch, `SAVE`: Capture to slot) |
 | `FX` | Reason Half-Rack FX (`Tap`: SCREAM → CF-101 → DDL-1 → RV-7) |
-| `GLO` | Global, Speaker Mode & Telemetry (`Hold`: **Bass Micro-Variation**) |
+| `GLO` | Global, Speaker Mode & Telemetry (`Hold`: **Generate Brand-New Heavy Bassline**) |
 | `PLAY` / `REC` | Start/Stop transport / Arm Live Loop or Step Record (`Hold REC`: Clear pattern) |
 | `SAVE` | Save slot/user patch (`Hold`: **Commit all 32 patterns + Stack to Flash A/B**) |
 | `PRESETS` / `ALG` / `SELECT` | Browse 64 Presets (or Slots in Matrix) / Tempo BPM / Cursor & Subpage |

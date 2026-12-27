@@ -146,8 +146,21 @@ void smx_ui_service(smx_ui_t *ui, smx_engine_t *eng, uint32_t dt_ms)
             smx_ui_toast(ui, eng->data.g.arp.latch ? "ARP LATCH ON" : "ARP LATCH OFF");
         } else if (b == SMX_BTN_GLO && ui->btn_hold_ms[b] >= 550u) {
             ui->btn_hold_fired[b] = true;
-            smx_engine_mutate_patch(eng, 45u);
-            smx_ui_toast(ui, "BASS MICRO-VARIATION!");
+            /* Mix live runtime entropy so every GLO hold crafts a fresh, heavy bassline */
+            eng->rng ^= (ui->anim_ms * 2654435761u) ^ ((uint32_t)eng->seq.cur_slot << 16) ^ 0x9E3779B9u;
+            uint8_t g_style = 0u, g_root = 33u;
+            smx_pattern_generate_bass(&eng->data.pat[eng->seq.cur_slot], &eng->rng, &g_style, &g_root);
+            eng->seq.edit_step = 0u;
+            ui->mat_page = 0u;
+            eng->dirty_gen++;
+            if (!eng->seq.playing) {
+                (void)smx_engine_post_play_toggle(eng);
+            }
+            char nb[8], msg[28];
+            fmt_note(nb, g_root);
+            snprintf(msg, sizeof(msg), "NEW BASS: %s %s", smx_bass_gen_style_name(g_style), nb);
+            smx_ui_toast(ui, msg);
+            ui->needs_full_redraw = true;
         } else if (b == SMX_BTN_REC && ui->btn_hold_ms[b] >= 1100u) {
             ui->btn_hold_fired[b] = true;
             smx_pattern_clear(&eng->data.pat[eng->seq.cur_slot]);
@@ -1170,7 +1183,7 @@ static void render_global(smx_ui_t *ui, const smx_engine_t *eng)
     smx_gfx_draw_knob(g, 147, 150, 18, (uint8_t)((gl->midi_ch * 100u) / 15u), R_CHO_CYN, "MIDI", v2, R_SUB_DARK);
     smx_gfx_draw_knob(g, 201, 150, 18, gl->sync ? 100u : 0u, R_LED_GLOW, "SYNC", v3, R_SUB_DARK);
 
-    smx_gfx_draw_text(g, 16u, 100u, "HOLD GLO: BASS VARIATION", R_SUB_HI, R_TRANSP, 1u);
+    smx_gfx_draw_text(g, 16u, 100u, "HOLD GLO: NEW HEAVY BASSLINE", R_SUB_HI, R_TRANSP, 1u);
     draw_status_footer(ui, eng, R_SUB_BG);
 }
 

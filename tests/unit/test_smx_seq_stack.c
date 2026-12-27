@@ -218,6 +218,54 @@ static void test_reason_ui_all_pages(void)
     printf("  [PASS] Reason 240x240 UI render across all %u pages + 41 LEDs\n", (unsigned)SMX_PAGE_COUNT);
 }
 
+static void test_glo_hold_bassline_generator(void)
+{
+    static smx_engine_t eng;
+    static smx_ui_t ui;
+    static float out[512];
+    smx_engine_init(&eng, 44118u);
+    smx_ui_init(&ui, smx_hal_display_framebuffer());
+    ui.page = SMX_PAGE_HOME;
+
+    /* Test all valid lengths (8, 16, 32, 64) and verify GLO hold generates fresh, heavy, finite basslines */
+    static const uint8_t lens[4] = { 8u, 16u, 32u, 64u };
+    smx_pattern_t prev_pat;
+    memset(&prev_pat, 0, sizeof(prev_pat));
+
+    for (int k = 0; k < 4; ++k) {
+        eng.data.pat[eng.seq.cur_slot].length = lens[k];
+        smx_ui_on_button(&ui, &eng, SMX_BTN_GLO, true);
+        smx_ui_service(&ui, &eng, 600u);
+        smx_ui_on_button(&ui, &eng, SMX_BTN_GLO, false);
+
+        const smx_pattern_t *pat = &eng.data.pat[eng.seq.cur_slot];
+        assert(pat->length == lens[k]);
+        assert(pat->used == 1u);
+        if (k > 0) assert(memcmp(pat, &prev_pat, sizeof(*pat)) != 0);
+        prev_pat = *pat;
+
+        uint32_t active = 0u;
+        for (uint8_t s = 0u; s < pat->length; ++s) {
+            if (pat->steps[s].flags & SMX_SF_ACTIVE) {
+                active++;
+                assert(pat->steps[s].note >= 24u && pat->steps[s].note <= 64u);
+            }
+        }
+        assert(active >= 2u);
+
+        float pk = 0.0f;
+        for (int b = 0; b < 90; ++b) {
+            smx_engine_process(&eng, out, 256u);
+            for (uint32_t i = 0u; i < 512u; ++i) {
+                assert(isfinite(out[i]));
+                if (fabsf(out[i]) > pk) pk = fabsf(out[i]);
+            }
+        }
+        assert(pk > 0.10f && pk <= 0.985f);
+    }
+    printf("  [PASS] GLO hold procedural heavy bassline generator (8/16/32/64 + auto-play)\n");
+}
+
 int main(void)
 {
     printf("=== test_smx_seq_stack ===\n");
@@ -226,6 +274,7 @@ int main(void)
     test_arpeggiator_9_modes_and_capture();
     test_flash_ab_storage_and_corruption_guard();
     test_reason_ui_all_pages();
+    test_glo_hold_bassline_generator();
     printf("ALL SEQUENCER, ARP, STACK, STORAGE & UI TESTS PASSED!\n");
     return 0;
 }

@@ -19,6 +19,8 @@ uint8_t smx_factory_pattern_preset(uint8_t idx);                            /* s
 uint8_t smx_factory_pattern_bpm(uint8_t idx);
 void smx_pattern_clear(smx_pattern_t *p);
 void smx_pattern_from_text(smx_pattern_t *p, const char *text);             /* tiny step-text parser */
+const char *smx_bass_gen_style_name(uint8_t style);
+void smx_pattern_generate_bass(smx_pattern_t *p, uint32_t *rng, uint8_t *out_style, uint8_t *out_root);
 
 void smx_default_global(smx_global_t *g);
 void smx_default_stack(smx_stack_entry_t *st, uint8_t *count);

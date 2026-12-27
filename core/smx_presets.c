@@ -316,6 +316,195 @@ void smx_factory_pattern_get(uint8_t idx, smx_pattern_t *out)
     }
 }
 
+static const char *const k_gen_style_names[8] = {
+    "ACID", "PUMP", "ROLL", "FUNK", "808", "NEURO", "DUB", "EBM"
+};
+
+const char *smx_bass_gen_style_name(uint8_t style)
+{
+    return k_gen_style_names[style & 7u];
+}
+
+void smx_pattern_generate_bass(smx_pattern_t *p, uint32_t *rng, uint8_t *out_style, uint8_t *out_root)
+{
+    if (!p || !rng) return;
+    /* Preserve current valid loop length (8/16/32/64); default to 16 if unset */
+    uint8_t len = p->length;
+    if (len != 8u && len != 16u && len != 32u && len != 64u) len = 16u;
+
+    /* Heavy bass root pool (E1..D2) & 4 dark/groovy bass scales */
+    static const uint8_t k_roots[10] = { 28u, 29u, 30u, 31u, 32u, 33u, 34u, 35u, 36u, 38u };
+    static const uint8_t k_scales[4][7] = {
+        { 0u, 2u, 3u, 5u, 7u, 8u, 10u }, /* Natural Minor */
+        { 0u, 1u, 3u, 5u, 7u, 8u, 10u }, /* Phrygian (Acid/Trap/Industrial) */
+        { 0u, 3u, 5u, 7u, 10u, 12u, 15u }, /* Minor Pentatonic (Funk/808/Dub) */
+        { 0u, 2u, 3u, 5u, 7u, 9u, 10u }  /* Dorian (Club/Electro) */
+    };
+    /* Rhythmic groove templates (16-step bitmasks per style, 2 variants each) */
+    static const uint16_t k_masks[8][2] = {
+        { 0xDDBBu, 0xF5B7u }, /* 0 ACID: syncopated 16ths with breathing gaps */
+        { 0x5555u, 0xFFFFu }, /* 1 PUMP: driving 8ths / pumping 16ths */
+        { 0xFFFFu, 0xEEEEu }, /* 2 ROLL: rolling 16ths / psy gallop */
+        { 0x52D9u, 0x9AD5u }, /* 3 FUNK: crisp electro/slap syncopation */
+        { 0x4401u, 0x2081u }, /* 4 808 : heavy sub anchors + slide hits */
+        { 0x4841u, 0x8421u }, /* 5 NEURO: syncopated roller hits (extended w/ ties) */
+        { 0x4901u, 0x4411u }, /* 6 DUB : heavy sub anchor + one-drop pocket */
+        { 0xBBDBu, 0xF7D5u }  /* 7 EBM : driving dark industrial pulse */
+    };
+
+    uint8_t style = (uint8_t)smx_rng_range(rng, 8u);
+    uint8_t root  = k_roots[smx_rng_range(rng, 10u)];
+    uint8_t sc_id = (style == 0u || style == 7u) ? 1u :
+                    ((style == 3u || style == 4u || style == 6u) ? 2u : (uint8_t)smx_rng_range(rng, 4u));
+    const uint8_t *sc = k_scales[sc_id];
+    uint16_t mask = k_masks[style][smx_rng_range(rng, 2u)];
+
+    smx_pattern_clear(p);
+    for (uint32_t i = 0u; i < SMX_STEPS; ++i) p->steps[i].flags = 0u;
+    p->length = len;
+    p->res = SMX_RES_16TH;
+    p->preset = 0xFFu; /* Keep user's current selected bass timbre */
+
+    /* Style-authentic swing & Matrix CV lane routing */
+    switch (style) {
+    case 0u: p->swing = (uint8_t)(52u + smx_rng_range(rng, 5u)); p->cv_dest = SMX_CV_CUTOFF;  p->cv_smooth = 0u; break;
+    case 1u: p->swing = (uint8_t)(50u + smx_rng_range(rng, 3u)); p->cv_dest = SMX_CV_CUTOFF;  p->cv_smooth = 1u; break;
+    case 2u: p->swing = 50u;                                     p->cv_dest = SMX_CV_CUTOFF;  p->cv_smooth = 1u; break;
+    case 3u: p->swing = (uint8_t)(57u + smx_rng_range(rng, 6u)); p->cv_dest = SMX_CV_CONTOUR; p->cv_smooth = 0u; break;
+    case 4u: p->swing = 50u;                                     p->cv_dest = SMX_CV_WARM;    p->cv_smooth = 1u; break;
+    case 5u: p->swing = 50u;                                     p->cv_dest = SMX_CV_PHASE;   p->cv_smooth = 1u; break;
+    case 6u: p->swing = (uint8_t)(55u + smx_rng_range(rng, 5u)); p->cv_dest = SMX_CV_CUTOFF;  p->cv_smooth = 1u; break;
+    default: p->swing = (uint8_t)(50u + smx_rng_range(rng, 4u)); p->cv_dest = SMX_CV_CUTOFF;  p->cv_smooth = 0u; break;
+    }
+
+    /* Bar harmonic offsets for 32/64-step phrasing (I -> I -> bVI -> bVII or I -> bIII -> IV -> bVII) */
+    static const int8_t k_progs[3][4] = {
+        { 0, 0, -4, -2 },
+        { 0, 3,  5, -2 },
+        { 0, 0,  5,  7 }
+    };
+    const int8_t *prog = k_progs[smx_rng_range(rng, 3u)];
+    uint8_t bars = (uint8_t)(len / 16u);
+    if (bars == 0u) bars = 1u;
+
+    /* Compose a catchy 1-bar motif (16 steps), then develop across bars with A / A' / Turnaround */
+    uint8_t motif_note[16];
+    uint8_t motif_flags[16];
+    uint8_t motif_gate[16];
+    for (uint8_t i = 0u; i < 16u; ++i) {
+        bool hit = ((mask >> i) & 1u) != 0u;
+        /* Add subtle rhythmic personality while protecting beat-1 anchor */
+        if (i == 0u && (style != 6u || len == 8u)) hit = true;
+        else if (i > 0u && style != 1u && style != 2u && smx_rng_range(rng, 10u) == 0u) hit = !hit;
+
+        if (!hit) {
+            motif_note[i] = root;
+            motif_flags[i] = 0u;
+            motif_gate[i] = 55u;
+            continue;
+        }
+
+        uint8_t note = root;
+        uint8_t fl = SMX_SF_ACTIVE;
+        uint8_t gt = 62u;
+
+        if (style == 1u) { /* Octave Pump */
+            note = (uint8_t)(root + ((i & 2u) ? 12u : 0u));
+            gt = 52u;
+            if ((i & 3u) == 2u) fl |= SMX_SF_ACCENT;
+        } else if (style == 2u) { /* Rolling 16th */
+            note = (i >= 13u) ? (uint8_t)(root + sc[smx_rng_range(rng, 4u)]) : root;
+            gt = 58u;
+            if ((i & 3u) == 2u || i == 15u) fl |= SMX_SF_ACCENT;
+        } else if (style == 4u || style == 5u) { /* 808 Glide / Neuro Sustainer */
+            uint8_t deg = (i == 0u) ? 0u : (uint8_t)smx_rng_range(rng, 5u);
+            note = (uint8_t)(root + sc[deg]);
+            if (i >= 10u && smx_rng_range(rng, 2u) == 0u) {
+                note = (uint8_t)(root + 12u + (smx_rng_range(rng, 2u) ? 0u : 7u));
+                fl |= SMX_SF_SLIDE | SMX_SF_ACCENT;
+            }
+            gt = 96u;
+        } else { /* Acid, Funk, Dub, EBM */
+            uint32_t r = smx_rng_range(rng, 100u);
+            if (i == 0u || r < 42u)      note = root;
+            else if (r < 64u)            note = (uint8_t)(root + 12u);
+            else                         note = (uint8_t)(root + sc[1u + smx_rng_range(rng, 5u)]);
+
+            if (style == 3u) { /* Funk staccato */
+                gt = (uint8_t)(34u + smx_rng_range(rng, 20u));
+                if (note >= root + 12u || i == 7u || i == 14u) fl |= SMX_SF_ACCENT;
+            } else if (style == 6u) { /* Dub deep pocket */
+                gt = 88u;
+                if (i == 8u) fl |= SMX_SF_ACCENT;
+            } else { /* Acid / EBM */
+                gt = (uint8_t)(48u + smx_rng_range(rng, 28u));
+                if (smx_rng_range(rng, 4u) == 0u) fl |= SMX_SF_ACCENT;
+                if (i > 0u && (motif_flags[i - 1u] & SMX_SF_ACTIVE) && smx_rng_range(rng, 4u) == 0u) {
+                    fl |= SMX_SF_SLIDE;
+                    gt = 90u;
+                }
+            }
+        }
+        motif_note[i]  = (uint8_t)smx_clampi((int)note, 24, 62);
+        motif_flags[i] = fl;
+        motif_gate[i]  = gt;
+    }
+
+    /* Expand motif across the full loop (8, 16, 32, or 64 steps) with bar development & turnaround */
+    for (uint8_t s = 0u; s < len; ++s) {
+        uint8_t bar = (uint8_t)(s / 16u);
+        uint8_t pos = (uint8_t)(s & 15u);
+        smx_step_t *st = &p->steps[s];
+        int8_t tr = (bars > 1u) ? prog[bar & 3u] : 0;
+
+        st->flags = motif_flags[pos];
+        st->note  = (uint8_t)smx_clampi((int)motif_note[pos] + (int)tr, 24, 64);
+        st->gate  = motif_gate[pos];
+        st->vel   = (st->flags & SMX_SF_ACCENT) ? 122u : 102u;
+
+        /* Sustain ties for 808 / Neuro / Dub between hits */
+        if (!(st->flags & SMX_SF_ACTIVE) && (style == 4u || style == 5u || style == 6u) && s > 0u) {
+            const smx_step_t *prev = &p->steps[s - 1u];
+            bool keep = (style == 5u) ? ((pos & 7u) < 6u) : ((pos & 7u) < 5u);
+            if ((prev->flags & SMX_SF_ACTIVE) && keep) {
+                st->flags = SMX_SF_ACTIVE | SMX_SF_TIE;
+                st->note  = prev->note;
+                st->gate  = 96u;
+                st->vel   = 100u;
+            }
+        }
+
+        /* Turnaround fill on last 2 steps of the entire loop for strong forward pull */
+        if (s >= len - 2u && len >= 8u) {
+            if (s == len - 2u && smx_rng_range(rng, 2u) == 0u) {
+                st->flags = SMX_SF_ACTIVE | SMX_SF_ACCENT;
+                st->note  = (uint8_t)smx_clampi((int)root + (int)sc[5u], 24, 64);
+                st->gate  = 70u;
+                st->vel   = 120u;
+            } else if (s == len - 1u) {
+                st->flags = SMX_SF_ACTIVE | ((p->steps[s - 1u].flags & SMX_SF_ACTIVE) ? SMX_SF_SLIDE : 0u);
+                st->note  = (uint8_t)smx_clampi((int)root + (int)sc[6u], 24, 64);
+                st->gate  = 64u;
+                st->vel   = 112u;
+            }
+        }
+
+        /* Expressive Matrix CV Curve matching the bassline groove */
+        float t = (float)s / (float)len;
+        float cv;
+        if (p->cv_smooth) {
+            cv = 64.0f + 48.0f * smx_sin_tab[(uint32_t)(t * 256.0f) & 255u];
+        } else {
+            cv = (st->flags & SMX_SF_ACCENT) ? 116.0f : (44.0f + 42.0f * t);
+        }
+        st->cv = (uint8_t)smx_clampf(cv, 12.0f, 124.0f);
+    }
+
+    p->used = 1u;
+    if (out_style) *out_style = style;
+    if (out_root)  *out_root  = root;
+}
+
 void smx_default_stack(smx_stack_entry_t *st, uint8_t *count)
 {
     memset(st, 0, sizeof(smx_stack_entry_t) * SMX_STACK_MAX);

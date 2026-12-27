@@ -38,9 +38,9 @@ for src in $(find "$ROOT/core" -name '*.c' | sort); do
 done
 
 $CC $CFLAGS_CORE $INC -c "$ROOT/platform/fm1/fm1_libc_math.c" -o "$OUT/fm1_libc_math.o"
-$CC $CFLAGS_HAL  $INC -I"$BSP/chip" -I"$BSP/boards/fm1" -c "$ROOT/platform/fm1/SMX_hal_fm1.c" -o "$OUT/SMX_hal_fm1.o"
+$CC $CFLAGS_HAL  $INC -I"$BSP/chip" -I"$BSP/boards/fm1" -c "$ROOT/platform/fm1/smx_hal_fm1.c" -o "$OUT/smx_hal_fm1.o"
 $CC $CFLAGS_CORE $INC -c "$ROOT/platform/fm1/main_fm1.c" -o "$OUT/main_fm1.o"
-OBJS="$OBJS $OUT/fm1_libc_math.o $OUT/SMX_hal_fm1.o $OUT/main_fm1.o"
+OBJS="$OBJS $OUT/fm1_libc_math.o $OUT/smx_hal_fm1.o $OUT/main_fm1.o"
 
 echo "[3/5] Linking submatrix.elf..."
 "$TC/pi32v2/bin/ld" --gc-sections -e _start -T "$ROOT/platform/fm1/app.ld" $OBJS -o "$OUT/submatrix.elf"

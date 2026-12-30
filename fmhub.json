@@ -6,6 +6,7 @@
     "sequencer"
   ],
   "verify": "hub-8cf43746",
+  "play": "https://audiotech.projetoprimata.com/submatrix/",
   "image": "docs/card.png",
   "color": "#FFE600"
 }

@@ -5,7 +5,6 @@
     "acid",
     "sequencer"
   ],
-  "play": "https://audiotech.projetoprimata.com/submatrix/",
   "verify": "hub-8cf43746",
   "image": "docs/card.png",
   "color": "#FFE600"

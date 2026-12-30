@@ -6,5 +6,7 @@
     "sequencer"
   ],
   "play": "https://audiotech.projetoprimata.com/",
-  "verify": "hub-8cf43746"
+  "verify": "hub-8cf43746",
+  "image": "docs/card.png",
+  "color": "#FFE600"
 }

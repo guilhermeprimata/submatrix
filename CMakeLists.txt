@@ -8,6 +8,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 option(SMX_BUILD_TESTS "Build unit tests" ON)
 option(SMX_BUILD_TOOLS "Build offline verification & acoustic calibration tool" ON)
 option(SMX_ENABLE_SANITIZERS "Enable ASan + UBSan (Linux GCC/Clang)" OFF)
+option(SMX_BUILD_WEB "Build Emscripten WebAssembly module" OFF)
 
 if (CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-Wall -Wextra -Werror)
@@ -33,39 +34,55 @@ target_include_directories(smx_core PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/hal"
 )
-if (UNIX)
+if (UNIX AND NOT EMSCRIPTEN)
     target_link_libraries(smx_core PUBLIC m)
 endif()
 
-add_library(smx_hal_test STATIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/platform/test/smx_hal_test.c"
-)
-target_include_directories(smx_hal_test PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/hal"
-    "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
-)
+if (NOT EMSCRIPTEN AND NOT SMX_BUILD_WEB)
+    add_library(smx_hal_test STATIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/platform/test/smx_hal_test.c"
+    )
+    target_include_directories(smx_hal_test PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/hal"
+        "${CMAKE_CURRENT_SOURCE_DIR}/core/include"
+    )
 
-if (SMX_BUILD_TESTS)
-    enable_testing()
-    function(smx_add_test name src)
-        add_executable(${name} "${CMAKE_CURRENT_SOURCE_DIR}/${src}")
-        target_link_libraries(${name} PRIVATE smx_core smx_hal_test)
+    if (SMX_BUILD_TESTS)
+        enable_testing()
+        function(smx_add_test name src)
+            add_executable(${name} "${CMAKE_CURRENT_SOURCE_DIR}/${src}")
+            target_link_libraries(${name} PRIVATE smx_core smx_hal_test)
+            if (UNIX AND NOT APPLE)
+                target_link_libraries(${name} PRIVATE m)
+            endif()
+            add_test(NAME ${name} COMMAND ${name})
+        endfunction()
+
+        smx_add_test(test_smx_dsp_synth  tests/unit/test_smx_dsp_synth.c)
+        smx_add_test(test_smx_seq_stack  tests/unit/test_smx_seq_stack.c)
+        smx_add_test(test_smx_perf_audio tests/unit/test_smx_perf_audio.c)
+    endif()
+
+    if (SMX_BUILD_TOOLS)
+        add_executable(smx_verify "${CMAKE_CURRENT_SOURCE_DIR}/tools/smx_verify.c")
+        target_link_libraries(smx_verify PRIVATE smx_core smx_hal_test)
         if (UNIX AND NOT APPLE)
-            target_link_libraries(${name} PRIVATE m)
+            target_link_libraries(smx_verify PRIVATE m)
         endif()
-        add_test(NAME ${name} COMMAND ${name})
-    endfunction()
-
-    smx_add_test(test_smx_dsp_synth  tests/unit/test_smx_dsp_synth.c)
-    smx_add_test(test_smx_seq_stack  tests/unit/test_smx_seq_stack.c)
-    smx_add_test(test_smx_perf_audio tests/unit/test_smx_perf_audio.c)
+        set_target_properties(smx_verify PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+    endif()
 endif()
 
-if (SMX_BUILD_TOOLS)
-    add_executable(smx_verify "${CMAKE_CURRENT_SOURCE_DIR}/tools/smx_verify.c")
-    target_link_libraries(smx_verify PRIVATE smx_core smx_hal_test)
-    if (UNIX AND NOT APPLE)
-        target_link_libraries(smx_verify PRIVATE m)
-    endif()
-    set_target_properties(smx_verify PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tools")
+if (EMSCRIPTEN OR SMX_BUILD_WEB)
+    add_executable(submatrix_web "${CMAKE_CURRENT_SOURCE_DIR}/platform/web/main_web.c")
+    target_include_directories(submatrix_web PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/hal")
+    target_link_libraries(submatrix_web PRIVATE smx_core)
+    set_target_properties(submatrix_web PROPERTIES OUTPUT_NAME "submatrix" SUFFIX ".js")
+    target_link_options(submatrix_web PRIVATE
+        "-sMODULARIZE=1"
+        "-sEXPORT_NAME=SubMatrixModule"
+        "-sALLOW_MEMORY_GROWTH=1"
+        "-sEXPORTED_FUNCTIONS=['_malloc','_free','_smx_web_init','_smx_web_process','_smx_web_service','_smx_web_render','_smx_web_fb_rgba','_smx_web_button','_smx_web_key','_smx_web_encoder','_smx_web_btn_led','_smx_web_key_led']"
+        "-sEXPORTED_RUNTIME_METHODS=['HEAPF32','HEAPU8']"
+    )
 endif()

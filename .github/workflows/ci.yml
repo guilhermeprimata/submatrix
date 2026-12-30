@@ -93,3 +93,25 @@ jobs:
             build/submatrix.fwsc.sha256
             build/submatrix.bin
           if-no-files-found: error
+
+  web-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: '3.1.70'
+      - name: Install ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build SUBMATRIX WASM
+        run: |
+          emcmake cmake -B build/web -G Ninja -DSMX_BUILD_WEB=ON -DSMX_BUILD_TESTS=OFF -DSMX_BUILD_TOOLS=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/web
+      - name: Upload submatrix WASM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: submatrix-wasm
+          path: |
+            build/web/submatrix.js
+            build/web/submatrix.wasm
+          if-no-files-found: error

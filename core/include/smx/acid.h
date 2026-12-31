@@ -64,6 +64,7 @@ void        smx_track_init_default(smx_track_t *t, uint32_t *rng);
 void smx_gen_randomize_params(smx_track_t *t, uint32_t *rng);
 void smx_gen_full(smx_track_t *t, uint32_t *rng);               /* REC tap: new rhythm + melody using current params */
 void smx_gen_rhythm(smx_track_t *t, uint32_t *rng);             /* GLO tap: new rhythm, preserves melody note sequence */
+void smx_gen_inspire(smx_track_t *t, const smx_track_t *user_src, uint32_t *rng);
 void smx_gen_melody(smx_track_t *t, uint32_t *rng);             /* GLO hold: new melody, preserves rhythm bit-by-bit */
 
 void smx_alter_melody(smx_track_t *t, uint8_t level_1_4, uint32_t *rng); /* FX/SEL/ENV/LFO: alter melody 8..55% */

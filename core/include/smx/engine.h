@@ -15,6 +15,9 @@ typedef enum {
     SMX_CMD_GEN_FULL,
     SMX_CMD_GEN_RHYTHM,
     SMX_CMD_GEN_MELODY,
+    SMX_CMD_GEN_INSPIRE,
+    SMX_CMD_LIVE_KEY,
+    SMX_CMD_CLEAR_USER,
     SMX_CMD_ALTER_MELODY,
     SMX_CMD_ALTER_RHYTHM,
     SMX_CMD_UNDO,
@@ -31,6 +34,7 @@ typedef enum {
     SMX_OP_GEN_FULL_RAND,
     SMX_OP_GEN_RHYTHM,
     SMX_OP_GEN_MELODY,
+    SMX_OP_GEN_INSPIRE,
     SMX_OP_ALT_MELODY,
     SMX_OP_ALT_RHYTHM,
     SMX_OP_LOAD_SLOT
@@ -44,6 +48,18 @@ typedef struct {
     uint32_t     flash_saves;
 
     smx_track_t  live;                  /* Active playing/editing track (double-buffered from UI ops) */
+    smx_track_t  user_seed;
+    bool         has_user_seed;
+    uint8_t      kbd_mode;
+    uint8_t      play_mode;
+    uint8_t      arp_rate;
+    int8_t       rec_oct;
+    bool         rec_arm;
+    bool         rec_replace;
+    uint8_t      step_cursor;
+    uint32_t     arp_sample_acc;
+    uint8_t      arp_idx;
+    int8_t       arp_dir;
     smx_save_t   bank;                  /* 32 savable slots + global device settings */
 
     /* 8-level Undo ring buffer */
@@ -98,6 +114,8 @@ void   smx_engine_process(smx_engine_t *eng, float *out_lr, uint32_t frames);
 bool   smx_engine_post_play(smx_engine_t *eng, bool start);
 bool   smx_engine_post_gen(smx_engine_t *eng, uint8_t cmd_type, uint8_t arg, uint32_t seed);
 bool   smx_engine_post_undo(smx_engine_t *eng);
+bool   smx_engine_post_live_key(smx_engine_t *eng, uint8_t key_id, bool pressed);
+bool   smx_engine_post_clear_user(smx_engine_t *eng);
 bool   smx_engine_post_chop_keys(smx_engine_t *eng, uint32_t key_mask, uint8_t white_idx, uint8_t black_idx);
 bool   smx_engine_post_load_slot(smx_engine_t *eng, uint8_t slot);
 bool   smx_engine_post_midi_byte(smx_engine_t *eng, uint8_t byte);

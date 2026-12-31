@@ -64,6 +64,7 @@ uint8_t smx_track_length_steps(const smx_track_t *t)
 
 uint8_t smx_step_to_midi(const smx_track_t *t, const smx_step_t *st)
 {
+    if (st && (st->m_flags & SMX_MF_RAW_MIDI)) return (uint8_t)smx_clampi((int)st->oct, 24, 72);
     uint8_t sc = t->scale % SMX_SC_COUNT;
     int deg = st->degree;
     int oct_wrap = 0;
@@ -284,6 +285,7 @@ void smx_gen_randomize_params(smx_track_t *t, uint32_t *rng)
 
 void smx_gen_full(smx_track_t *t, uint32_t *rng)
 {
+    if (t) t->reserved = SMX_ORIGIN_GEN;
     if (!t || !rng) return;
     gen_rhythm_layer(t, rng);
     gen_melody_layer(t, rng);
@@ -413,4 +415,79 @@ void smx_alter_rhythm(smx_track_t *t, uint8_t level_1_4, uint32_t *rng)
         t->steps[s].r_flags ^= (SMX_RF_ON | SMX_RF_ACCENT);
     }
     t->steps[0].r_flags |= SMX_RF_ON;
+}
+
+
+/* Musical INSPIRE / POLISH: extracts dominant scale & anchors from user recording,
+ * preserves ~70% of user's notes & pocket, and elevates slides, accents, passing tones & turnaround! */
+void smx_gen_inspire(smx_track_t *t, const smx_track_t *user_src, uint32_t *rng)
+{
+    if (!t || !user_src || !rng) return;
+    *t = *user_src;
+    uint8_t len = smx_track_length_steps(t);
+    static const uint8_t k_insp_sc[4][7] = {
+        { 0u, 2u, 3u, 5u, 7u, 8u, 10u }, /* Minor */
+        { 0u, 2u, 3u, 5u, 7u, 9u, 10u }, /* Dorian */
+        { 0u, 1u, 3u, 5u, 7u, 8u, 10u }, /* Phrygian */
+        { 0u, 2u, 4u, 5u, 7u, 9u, 11u }  /* Major */
+    };
+    uint8_t pc[12];
+    memset(pc, 0, sizeof(pc));
+    uint8_t first_m = 33u, active = 0u;
+    bool got = false;
+    for (uint8_t s = 0u; s < len; ++s) {
+        if (!(user_src->steps[s].r_flags & SMX_RF_ON)) continue;
+        uint8_t m = smx_step_to_midi(user_src, &user_src->steps[s]);
+        if (!got) { first_m = m; got = true; }
+        pc[m % 12u]++;
+        active++;
+    }
+    if (active == 0u) {
+        smx_gen_full(t, rng);
+        t->reserved = SMX_ORIGIN_INSPIRED;
+        return;
+    }
+    uint8_t rpc = first_m % 12u, best_sc = 0u;
+    int best_s = -1;
+    for (uint8_t sc = 0u; sc < 4u; ++sc) {
+        int score = 0;
+        for (uint8_t d = 0u; d < 7u; ++d) score += pc[(rpc + k_insp_sc[sc][d]) % 12u];
+        if (score > best_s) { best_s = score; best_sc = sc; }
+    }
+    uint8_t last_m = first_m;
+    for (uint8_t s = 0u; s < len; ++s) {
+        smx_step_t *st = &t->steps[s];
+        bool on = (st->r_flags & SMX_RF_ON) != 0u;
+        bool anchor = ((s & 3u) == 0u) || ((st->r_flags & SMX_RF_ACCENT) != 0u);
+        if (on) {
+            last_m = smx_step_to_midi(t, st);
+            if (anchor || smx_rng_range(rng, 100u) < 72u) {
+                if (anchor && smx_rng_range(rng, 100u) < 55u) st->r_flags |= SMX_RF_ACCENT;
+                if (smx_rng_range(rng, 100u) < 28u && (t->steps[(s + 1u) % len].r_flags & SMX_RF_ON)) {
+                    st->m_flags |= SMX_MF_SLIDE;
+                }
+            } else {
+                int deg_pick = (int)smx_rng_range(rng, 7u);
+                int near = (int)((33u / 12u) * 12u + rpc + k_insp_sc[best_sc][deg_pick]);
+                while (near < (int)last_m - 6) near += 12;
+                while (near > (int)last_m + 6) near -= 12;
+                st->oct     = (int8_t)smx_clampi(near, 24, 72);
+                st->m_flags = (uint8_t)((st->m_flags & ~SMX_MF_SLIDE) | SMX_MF_RAW_MIDI);
+            }
+        } else {
+            bool bar_end = (len >= 16u) && (s >= len - 2u);
+            uint32_t add_p = bar_end ? 52u : ((active < len / 4u) ? 26u : 12u);
+            if (smx_rng_range(rng, 100u) < add_p) {
+                uint8_t di = bar_end ? 4u : (uint8_t)smx_rng_range(rng, 7u);
+                int near = (int)((33u / 12u) * 12u + rpc + k_insp_sc[best_sc][di]);
+                while (near < (int)last_m - 6) near += 12;
+                while (near > (int)last_m + 6) near -= 12;
+                st->r_flags = SMX_RF_ON;
+                st->gate    = bar_end ? 75u : 55u;
+                st->oct     = (int8_t)smx_clampi(near, 24, 72);
+                st->m_flags = SMX_MF_RAW_MIDI;
+            }
+        }
+    }
+    t->reserved = SMX_ORIGIN_INSPIRED;
 }
